@@ -247,7 +247,12 @@ async def message_handler(update: Update, context: ContextTypes.DEFAULT_TYPE):
     firstname = msg.from_user.first_name
     username = msg.from_user.username or ""
     text_message = msg.text or ""
-    forward_from = msg.forward_from
+    # Fix for PTB v20+ - forward_from moved to forward_origin
+    _fo = msg.forward_origin
+    if _fo and hasattr(_fo, "sender_user") and _fo.sender_user:
+        forward_from = _fo.sender_user
+    else:
+        forward_from = None
 
     juser = load_user(from_id)
     user_field = juser["userfild"].setdefault(str(from_id), {
