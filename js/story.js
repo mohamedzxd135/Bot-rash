@@ -167,7 +167,7 @@ export class Story {
 
   _claimSeal(it) {
     this.seals.add(it.id);
-    it.data.mesh.visible = false; it.data.light.visible = false;
+    it.data.mesh.visible = false;
     this.player.souls += 250;
     this.audio.pickup();
     this.ui.toast("Ember Seal claimed  (" + this.seals.size + "/3)", true);
@@ -187,7 +187,7 @@ export class Story {
     const id = it.data.weapon;
     this.player.unlockWeapon(id);
     this.player.setWeapon(id);
-    it.data.mesh.visible = false; it.data.light.visible = false;
+    it.data.mesh.visible = false;
     this.audio.levelup();
     const w = WEAPONS[id];
     this.ui.toast("Acquired: " + (w ? w.name : id), true);

@@ -18,9 +18,13 @@ const IS_TOUCH = ("ontouchstart" in window) || navigator.maxTouchPoints > 0 ||
 class Game {
   constructor() {
     this.canvas = document.getElementById("game");
-    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: true, powerPreference: "high-performance" });
     const LOWFX = location.hash.includes("lowfx");
-    this.renderer.setPixelRatio(LOWFX ? 0.5 : Math.min(window.devicePixelRatio, 2));
+    this.LOWFX = LOWFX;
+    this.renderer = new THREE.WebGLRenderer({ canvas: this.canvas, antialias: !LOWFX, powerPreference: "high-performance" });
+    // Start conservative; the adaptive quality manager raises resolution when
+    // the GPU can afford it. Mobile starts at 1.0, desktop at 1.5.
+    this.maxPixelRatio = LOWFX ? 0.5 : (IS_TOUCH ? 1.0 : 1.5);
+    this.renderer.setPixelRatio(this.maxPixelRatio);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.shadowMap.enabled = !LOWFX;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -34,8 +38,14 @@ class Game {
     this.effects = new Effects(this.scene);
     this.effects.setCamera(this.camera, this.renderer);
     this.audio = new AudioEngine();
-    this.world = new World(this.scene, this.effects, this.audio);
+    this.world = new World(this.scene, this.effects, this.audio, { lowFx: LOWFX });
     this.player = new Player(this.scene, this.world, this.effects, this.audio);
+
+    // A single warm point light that follows the player, giving local
+    // definition everywhere without a swarm of costly point lights.
+    this.playerLight = new THREE.PointLight(0xffb27a, 1.6, 16, 2);
+    this.playerLight.castShadow = false;
+    this.scene.add(this.playerLight);
     this.ui = new UI();
     this.input = new Input(this.canvas);
     this.net = new NetClient(this.scene);
@@ -51,6 +61,11 @@ class Game {
     this.deathTimer = 0;
     this._interactQueued = false;
     this._netAcc = 0;
+
+    // adaptive quality
+    this._fpsAcc = 0; this._fpsFrames = 0; this._fps = 60; this._qualityT = 0;
+    this._qualityLevel = 0; // 0 high, 1 med, 2 low
+    this._pixelRatio = this.maxPixelRatio;
 
     this.camYaw = Math.PI; this.camYawT = Math.PI;
     this.camPitch = 0.42; this.camPitchT = 0.42;
@@ -240,6 +255,9 @@ class Game {
     this.input.consumeLook(this._look);
     this._updateCamera(dt);
 
+    // player-following light
+    this.playerLight.position.set(this.player.position.x, this.player.position.y + 2.2, this.player.position.z);
+
     const gdt = dt * this.effects.hitScale;
 
     if (this.state === "playing" || this.state === "dead" || this.state === "paused") this._updateGame(gdt, dt);
@@ -248,7 +266,33 @@ class Game {
     this.net.update(dt);
     this.ui.update(dt);
     this.renderer.render(this.scene, this.camera);
+    this._updateQuality(dt);
     this.input.endFrame();
+  }
+
+  // Dynamically scale resolution to hold a smooth frame rate.
+  _updateQuality(dt) {
+    if (this.LOWFX) return;
+    this._fpsAcc += dt; this._fpsFrames++;
+    if (this._fpsAcc >= 0.5) {
+      this._fps = this._fpsFrames / this._fpsAcc;
+      this._fpsAcc = 0; this._fpsFrames = 0;
+      this._qualityT += 0.5;
+      if (this._qualityT >= 1.5) {
+        this._qualityT = 0;
+        if (this._fps < 38 && this._qualityLevel < 2) this._setQuality(this._qualityLevel + 1);
+        else if (this._fps > 58 && this._qualityLevel > 0) this._setQuality(this._qualityLevel - 1);
+      }
+    }
+  }
+
+  _setQuality(level) {
+    this._qualityLevel = level;
+    const scale = level === 0 ? 1 : level === 1 ? 0.8 : 0.62;
+    this._pixelRatio = Math.max(0.5, this.maxPixelRatio * scale);
+    this.renderer.setPixelRatio(this._pixelRatio);
+    this.renderer.shadowMap.enabled = level < 2 && !this.LOWFX;
+    this._onResize();
   }
 
   _updateGame(gdt, dt) {

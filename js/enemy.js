@@ -274,8 +274,9 @@ export class Boss extends Enemy {
     const glow = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 12),
       new THREE.MeshStandardMaterial({ color: def.glow, emissive: def.glow, emissiveIntensity: 3 }));
     glow.position.set(0, 1.5, 0.3); this.mesh.add(glow); this.chestGlow = glow;
-    const aura = new THREE.PointLight(def.glow, 4, 24, 2);
-    aura.position.set(0, 1.6, 0); this.mesh.add(aura); this.aura = aura;
+    // Aura is emissive-only (a real PointLight per boss is costly with many
+    // lights in the scene); the chest glow + bloom-like emissive carry it.
+    this.aura = null;
     this.name = def.name;
     if (kind === "seraph") {
       // seraph has no legs (floats) and a staff
@@ -352,7 +353,6 @@ export class Boss extends Enemy {
     }
 
     if (this.phase === 3) {
-      this.aura.intensity = 5 + Math.sin(ctx.game.time * 8) * 1.5;
       if (Math.random() < 0.4) ctx.effects.emberTrail(this.position);
     }
     this._bossAnimate(dt, this.velocity.length());
