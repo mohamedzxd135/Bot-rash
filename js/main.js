@@ -1,14 +1,16 @@
-// main.js — bootstrap, camera rig, projectiles, game states, main loop.
+// main.js — bootstrap, camera rig, projectiles, game states, main loop,
+// LAN multiplayer glue and multi-boss orchestration.
 import * as THREE from "three";
-import { clamp, damp, dampAngle, rand, dist2D } from "./utils.js";
+import { clamp, damp, dampAngle, rand } from "./utils.js";
 import { Effects } from "./effects.js";
 import { AudioEngine } from "./audio.js";
 import { World, WORLD } from "./world.js";
 import { Player } from "./player.js";
-import { createEnemy, Boss } from "./enemy.js";
+import { createEnemy } from "./enemy.js";
 import { Input } from "./input.js";
 import { UI } from "./ui.js";
 import { Story } from "./story.js";
+import { NetClient } from "./net.js";
 
 const IS_TOUCH = ("ontouchstart" in window) || navigator.maxTouchPoints > 0 ||
   (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
@@ -27,7 +29,7 @@ class Game {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 900);
+    this.camera = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 3000);
 
     this.effects = new Effects(this.scene);
     this.effects.setCamera(this.camera, this.renderer);
@@ -36,8 +38,10 @@ class Game {
     this.player = new Player(this.scene, this.world, this.effects, this.audio);
     this.ui = new UI();
     this.input = new Input(this.canvas);
+    this.net = new NetClient(this.scene);
 
     this.enemies = [];
+    this.bosses = [];
     this.projectiles = [];
     this.time = 0;
     this.state = "title";
@@ -46,12 +50,10 @@ class Game {
     this.boss = null;
     this.deathTimer = 0;
     this._interactQueued = false;
+    this._netAcc = 0;
 
-    // camera rig
-    this.camYaw = Math.PI;
-    this.camYawT = Math.PI;
-    this.camPitch = 0.42;
-    this.camPitchT = 0.42;
+    this.camYaw = Math.PI; this.camYawT = Math.PI;
+    this.camPitch = 0.42; this.camPitchT = 0.42;
     this.camDist = 6.5;
     this._look = { x: 0, y: 0 };
     this._camPos = new THREE.Vector3();
@@ -75,39 +77,57 @@ class Game {
 
   _spawnInitial() {
     for (const sp of this.world.spawnPoints) {
-      if (sp.type === "boss") { this.boss = createEnemy(this.scene, this.world, "boss", sp.pos, sp.zone); this.enemies.push(this.boss); continue; }
       const e = createEnemy(this.scene, this.world, sp.type, sp.pos, sp.zone);
       this.enemies.push(e);
+      if (e.isBoss) this.bosses.push(e);
+      if (sp.type === "boss") this.boss = e;
     }
   }
 
   _bindUI() {
     const startAudio = () => { this.audio.init(); this.audio.resume(); };
+    const startNet = () => {
+      const name = (document.getElementById("net-name").value || "Ashbearer").trim().slice(0, 16);
+      if (!this.net.connected) this.net.connect(name || "Ashbearer");
+    };
     document.getElementById("btn-start").addEventListener("click", () => {
-      startAudio();
+      startAudio(); startNet();
       this.ui.showTitle(false);
       this.ui.showHUD(true);
       this.state = "playing";
       this.ui.setQuest("Seek the Ember Seals (0/3)");
-      this.ui.toast("Bear the last flame, Ashbearer", true);
+      this.ui.setWeapon(this.player.weaponId);
+      this.ui.toast("Bear the last flame", true);
       if (!IS_TOUCH) this.canvas.requestPointerLock?.();
     });
+    const connBtn = document.getElementById("btn-connect");
+    if (connBtn) connBtn.addEventListener("click", () => { startAudio(); startNet(); });
     document.getElementById("btn-help").addEventListener("click", () => this.ui.showHelp(true));
     document.getElementById("btn-help-close").addEventListener("click", () => { this.ui.showHelp(false); if (this.state === "paused") this.ui.showPause(true); });
     document.getElementById("btn-pause-help").addEventListener("click", () => { this.ui.showPause(false); this.ui.showHelp(true); });
     document.getElementById("btn-resume").addEventListener("click", () => this._resume());
     document.getElementById("btn-continue").addEventListener("click", () => {
-      this.ui.showVictory(false);
-      this.state = "playing";
-      this.ui.showHUD(true);
+      this.ui.showVictory(false); this.state = "playing"; this.ui.showHUD(true);
+      if (IS_TOUCH) document.getElementById("mobile").classList.remove("hidden");
     });
-    // respawn on any input while dead
     const respawn = () => { if (this.state === "dead") this._doRespawn(); };
     window.addEventListener("keydown", respawn);
     this.canvas.addEventListener("mousedown", respawn);
-    // mobile: tap the interaction prompt
     const promptEl = document.getElementById("prompt");
     promptEl.addEventListener("click", (e) => { e.stopPropagation(); this._interactQueued = true; });
+
+    // net status + remote combat
+    this.net.onStatus = (s) => {
+      const el = document.getElementById("net-status");
+      if (el) el.textContent = s === "connected" ? "● LAN connected" : s === "connecting" ? "connecting…" : "○ offline (solo)";
+    };
+    this.net.onRemoteDamage = (eid, dmg, crit) => {
+      const e = this.enemies.find((x) => x.id === eid && x.alive);
+      if (!e) return;
+      e.takeDamage(dmg, { crit });
+      this.effects.bloodBurst(e.position.clone().setY(e.position.y + 1.2), crit ? 18 : 10, 5);
+      this.effects.damageNumber(e.position.clone().setY(e.position.y + 2.2), String(dmg), crit ? "crit" : "");
+    };
   }
 
   _onResize() {
@@ -116,29 +136,35 @@ class Game {
     this.renderer.setSize(w, h);
   }
 
-  // ---------- public API used by story/enemies ----------
-  spawnProjectile(from, dir, speed, dmg, owner) {
-    const geo = new THREE.ConeGeometry(0.08, 0.9, 6);
-    geo.rotateX(Math.PI / 2);
-    const mat = new THREE.MeshStandardMaterial({ color: 0x2a1a10, emissive: 0xff5a1a, emissiveIntensity: 1.2 });
+  // ---------- public API ----------
+  spawnProjectile(from, dir, speed, dmg, owner, color = 0xff5a1a) {
+    const geo = new THREE.ConeGeometry(0.08, 0.9, 6); geo.rotateX(Math.PI / 2);
+    const mat = new THREE.MeshStandardMaterial({ color: 0x2a1a10, emissive: color, emissiveIntensity: 1.4 });
     const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.copy(from);
-    mesh.lookAt(from.clone().add(dir));
+    mesh.position.copy(from); mesh.lookAt(from.clone().add(dir));
     this.scene.add(mesh);
     this.projectiles.push({ mesh, dir: dir.clone(), speed, dmg, life: 4, owner });
+    if (color === 0xff6aff) this.audio.magic(); else this.audio.fire();
+  }
+
+  spawnAdd(type, x, z, zone) {
+    const y = this.world.heightAt(x, z);
+    const e = createEnemy(this.scene, this.world, type, new THREE.Vector3(x, y, z), zone || "caves");
+    e.engaged = true; e.state = "chase";
+    this.enemies.push(e);
   }
 
   spawnAmbush(zone) {
-    const types = zone === "woods" ? ["hound", "hound", "hollow"] : zone === "cathedral" ? ["knight", "archer"] : ["hollow", "hollow", "hound"];
+    const table = {
+      woods: ["hound", "hound", "hollow"], cathedral: ["knight", "archer"],
+      fields: ["hollow", "hollow", "hound"], pale: ["wraith", "wraith"],
+      caves: ["brute", "wraith"], secret: ["wraith", "wraith", "caster"],
+    };
+    const types = table[zone] || ["hollow", "hollow", "hound"];
     const p = this.player.position;
     types.forEach((t, i) => {
-      const a = (i / types.length) * Math.PI * 2 + rand(-0.3, 0.3);
-      const r = rand(12, 18);
-      const x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
-      const y = this.world.heightAt(x, z);
-      const e = createEnemy(this.scene, this.world, t, new THREE.Vector3(x, y, z), zone);
-      e.engaged = true; e.state = "chase";
-      this.enemies.push(e);
+      const a = (i / types.length) * Math.PI * 2 + rand(-0.3, 0.3), r = rand(12, 18);
+      this.spawnAdd(t, p.x + Math.cos(a) * r, p.z + Math.sin(a) * r, zone);
     });
     this.ui.toast("Ambush!", true);
     this.audio.roar();
@@ -148,35 +174,42 @@ class Game {
     for (const e of this.enemies) {
       if (e.isBoss) continue;
       e.alive = true; e.hp = e.maxHp; e.dead = false;
-      e.position.copy(e.home);
-      e.position.y = this.world.heightAt(e.home.x, e.home.z);
+      e.position.copy(e.home); e.position.y = this.world.heightAt(e.home.x, e.home.z);
       e.mesh.visible = true; e.mesh.rotation.z = 0;
-      e.state = "idle"; e.stateT = 0; e.engaged = false; e.staggerTimer = 0;
-      e.deathT = 0;
+      e.state = "idle"; e.stateT = 0; e.engaged = false; e.staggerTimer = 0; e.deathT = 0;
     }
-    // clear projectiles
     for (const pr of this.projectiles) this.scene.remove(pr.mesh);
     this.projectiles.length = 0;
   }
 
+  startBossMusic(kind) { this.audio.startBossMusic(kind); }
+
   onBossEngaged(boss) {
-    this.bossActive = true;
+    this.boss = boss; this.bossActive = true;
     this.ui.showBoss(boss.name);
+    this.audio.startBossMusic(boss.kind || "warden");
   }
 
-  startBossFight() {
-    this.bossActive = true;
-    if (this.boss) { this.boss.engaged = true; this.ui.showBoss(this.boss.name); }
-    this.ui.toast("The Ashen Warden awakens", true);
+  startBossFight(kind) {
+    const b = this.bosses.find((x) => (x.kind || "warden") === kind);
+    if (!b) return;
+    this.boss = b; this.bossActive = true; b.engaged = true;
+    this.ui.showBoss(b.name);
+    this.audio.startBossMusic(kind);
+    this.ui.toast(b.name + " awakens", true);
+    this.audio.roar();
   }
 
-  onVictory() {
+  onVictory(trueEnding) {
     this.ui.hideBoss();
     this.ui.showHUD(false);
     document.getElementById("mobile").classList.add("hidden");
+    this.audio.stopBossMusic();
+    this.audio.setRegion("hub");
     this.ui.showVictory(true);
-    document.getElementById("victory-sub").textContent =
-      `The flame endures. ${this.player.souls.toLocaleString()} ash gathered · ${this.story.tablets.size}/6 tablets read.`;
+    document.getElementById("victory-sub").textContent = trueEnding
+      ? `The first dream is dreaming. Veyra sees a dawn · ${this.player.souls.toLocaleString()} ash · ${this.story.tablets.size}/12 tablets.`
+      : `The Throne is lit, but the wound remains. Seek the Veil's Heart · ${this.player.souls.toLocaleString()} ash · ${this.story.tablets.size}/12 tablets.`;
     this.state = "victory";
     this.audio.heal();
     if (document.pointerLockElement) document.exitPointerLock();
@@ -190,55 +223,44 @@ class Game {
     this.ui.showHUD(true);
     if (IS_TOUCH) document.getElementById("mobile").classList.remove("hidden");
     this.camYaw = this.player.facing + Math.PI; this.camYawT = this.camYaw;
+    this.audio.stopBossMusic();
+    this.bossActive = false;
+    this.ui.hideBoss();
   }
 
   _resume() { this.ui.showPause(false); this.state = "playing"; if (!IS_TOUCH) this.canvas.requestPointerLock?.(); }
 
-  // ---------- main loop ----------
+  // ---------- loop ----------
   _loop(now) {
     requestAnimationFrame(this._loop);
-    let dt = (now - this._last) / 1000;
-    this._last = now;
-    if (dt > 0.05) dt = 0.05; // clamp big gaps
+    let dt = (now - this._last) / 1000; this._last = now;
+    if (dt > 0.05) dt = 0.05;
     this.time += dt;
 
     this.input.consumeLook(this._look);
     this._updateCamera(dt);
 
-    const gdt = dt * this.effects.hitScale; // hit-stop slows the world
+    const gdt = dt * this.effects.hitScale;
 
-    if (this.state === "playing" || this.state === "dead" || this.state === "paused") {
-      this._updateGame(gdt, dt);
-    } else {
-      // idle world animation on menus
-      this.world.update(gdt * 0.4, this.player.position);
-      this.effects.update(dt);
-    }
+    if (this.state === "playing" || this.state === "dead" || this.state === "paused") this._updateGame(gdt, dt);
+    else { this.world.update(gdt * 0.4, this.player.position); this.effects.update(dt); }
 
+    this.net.update(dt);
     this.ui.update(dt);
     this.renderer.render(this.scene, this.camera);
     this.input.endFrame();
   }
 
   _updateGame(gdt, dt) {
-    // pause toggle
     if (this.input.wasPressed("pause") && this.state !== "dead") {
       if (this.state === "playing") { this.state = "paused"; this.ui.showPause(true); if (document.pointerLockElement) document.exitPointerLock(); }
       else if (this.state === "paused") this._resume();
     }
+    if (this.state === "paused") { this.world.update(0, this.player.position); return; }
 
-    if (this.state === "paused") {
-      this.world.update(0, this.player.position);
-      return;
-    }
-
-    // dialogue / interaction (single interact action per frame)
     let interactPressed = this.input.wasPressed("interact") || this._interactQueued;
     this._interactQueued = false;
-    if (this.ui.dialogueOpen && interactPressed) {
-      this.ui.advanceDialogue();
-      interactPressed = false; // consumed by the dialogue
-    }
+    if (this.ui.dialogueOpen && interactPressed) { this.ui.advanceDialogue(); interactPressed = false; }
 
     const ctx = {
       input: this.input, camera: this.camera, enemies: this.enemies, game: this,
@@ -247,6 +269,13 @@ class Game {
 
     if (this.state === "playing") {
       this.player.update(gdt, ctx);
+      // network state broadcast (~15 Hz)
+      this._netAcc += dt;
+      if (this._netAcc > 0.066) {
+        this._netAcc = 0;
+        this.net.sendState(this.player.position, this.player.facing, this.player.state, this.player.hp);
+      }
+      this.ui.setWeapon(this.player.weaponId);
     } else if (this.state === "dead") {
       this.player.update(gdt, { ...ctx, input: { wasPressed: () => false, isDown: () => false, moveVector: () => ({ x: 0, y: 0 }) } });
       this.deathTimer += dt;
@@ -254,22 +283,25 @@ class Game {
         this.ui.showDeath(true);
         if (document.pointerLockElement) document.exitPointerLock();
       }
-      if (this.player.dead && this.deathTimer > 1.6) { /* wait for input */ }
     }
 
-    // enemies
     for (const e of this.enemies) e.update(gdt, ctx);
 
-    // boss defeat check
-    if (this.boss && !this.boss.alive && !this.story.bossDefeated && this.bossActive) {
-      this.story.onBossDefeated();
+    // boss defeat checks
+    for (const b of this.bosses) {
+      if (!b.alive && !this.story.bossesDefeated.has(b.kind || "warden") && this.bossActive) {
+        this.bossActive = false;
+        this.audio.stopBossMusic();
+        this.ui.hideBoss();
+        this.story.onBossDefeated(b.kind || "warden");
+      }
     }
-    if (this.boss && this.bossActive) this.ui.setBoss(this.boss.hp / this.boss.maxHp);
+    if (this.boss && this.bossActive && this.boss.alive) this.ui.setBoss(this.boss.hp / this.boss.maxHp);
 
-    // player death transition
     if (this.player.dead && this.state === "playing") {
       this.state = "dead"; this.deathTimer = 0;
       this.ui.showHUD(false);
+      this.audio.stopBossMusic();
       if (IS_TOUCH) document.getElementById("mobile").classList.add("hidden");
     }
 
@@ -287,16 +319,15 @@ class Game {
       const pr = this.projectiles[i];
       pr.life -= dt;
       pr.mesh.position.addScaledVector(pr.dir, pr.speed * dt);
-      // hit player
       const dx = pr.mesh.position.x - p.x, dy = pr.mesh.position.y - (p.y + 1.2), dz = pr.mesh.position.z - p.z;
-      if (dx * dx + dy * dy + dz * dz < 0.6 * 0.6) {
+      if (dx * dx + dy * dy + dz * dz < 0.36) {
         this.player.takeDamage(pr.dmg, pr.mesh.position, { attacker: pr.owner });
         this.effects.sparkBurst(pr.mesh.position, [1, 0.6, 0.2], 8, 4);
         pr.life = 0;
       }
-      // hit ground
-      if (pr.mesh.position.y < this.world.heightAt(pr.mesh.position.x, pr.mesh.position.z)) pr.life = 0;
-      if (pr.life <= 0) { this.scene.remove(pr.mesh); this.projectiles.splice(i, 1); }
+      if (pr.mesh.position.y < this.world.heightAt(pr.mesh.position.x, pr.mesh.position.z) || pr.life <= 0) {
+        this.scene.remove(pr.mesh); this.projectiles.splice(i, 1);
+      }
     }
   }
 
@@ -305,9 +336,7 @@ class Game {
     if (!t || !t.alive || this.ui.dialogueOpen) { this.ui.updateLockMarker(0, 0, false); return; }
     this._proj.set(t.position.x, t.position.y + 1.6, t.position.z).project(this.camera);
     if (this._proj.z > 1) { this.ui.updateLockMarker(0, 0, false); return; }
-    const x = (this._proj.x * 0.5 + 0.5) * window.innerWidth;
-    const y = (-this._proj.y * 0.5 + 0.5) * window.innerHeight;
-    this.ui.updateLockMarker(x, y, true);
+    this.ui.updateLockMarker((this._proj.x * 0.5 + 0.5) * window.innerWidth, (-this._proj.y * 0.5 + 0.5) * window.innerHeight, true);
   }
 
   _syncHUD() {
@@ -319,41 +348,32 @@ class Game {
   }
 
   _updateCamera(dt) {
-    // apply look input
     const sens = 0.0028;
     if (this.state === "playing") {
       this.camYawT -= this._look.x * sens;
       this.camPitchT = clamp(this.camPitchT + this._look.y * sens, 0.08, 1.15);
     }
-
     let targetYaw = this.camYawT;
     const lock = this.player.lockTarget;
     const lookTarget = this._target;
     if (lock && lock.alive) {
-      const dx = this.player.position.x - lock.position.x;
-      const dz = this.player.position.z - lock.position.z;
+      const dx = this.player.position.x - lock.position.x, dz = this.player.position.z - lock.position.z;
       targetYaw = Math.atan2(dx, dz);
       lookTarget.set(lock.position.x, lock.position.y + 1.4, lock.position.z);
       this.camPitchT = damp(this.camPitchT, 0.34, 4, dt);
     } else {
-      this.player.aimPoint(lookTarget);
-      lookTarget.y += 0.2;
+      this.player.aimPoint(lookTarget); lookTarget.y += 0.2;
     }
     this.camYaw = dampAngle(this.camYaw, targetYaw, 10, dt);
     this.camPitch = damp(this.camPitch, this.camPitchT, 10, dt);
-
-    const cp = Math.cos(this.camPitch), sp = Math.sin(this.camPitch);
-    const dist = this.camDist;
+    const cp = Math.cos(this.camPitch), sp = Math.sin(this.camPitch), dist = this.camDist;
     this._camPos.set(
       lookTarget.x + Math.sin(this.camYaw) * cp * dist,
       lookTarget.y + sp * dist + 0.6,
       lookTarget.z + Math.cos(this.camYaw) * cp * dist
     );
-    // keep camera above ground
     const ground = this.world.heightAt(this._camPos.x, this._camPos.z) + 1.2;
     if (this._camPos.y < ground) this._camPos.y = ground;
-
-    // screen shake
     this.effects.getShakeOffset(this._proj);
     this.camera.position.copy(this._camPos).add(this._proj);
     this.camera.lookAt(lookTarget);
@@ -361,13 +381,5 @@ class Game {
 }
 
 let _booted = false;
-function boot() {
-  if (_booted) return;
-  _booted = true;
-  window.__game = new Game();
-}
-if (document.readyState === "loading") {
-  window.addEventListener("DOMContentLoaded", boot);
-} else {
-  boot();
-}
+function boot() { if (_booted) return; _booted = true; window.__game = new Game(); }
+if (document.readyState === "loading") window.addEventListener("DOMContentLoaded", boot); else boot();

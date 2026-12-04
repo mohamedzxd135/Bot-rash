@@ -30,6 +30,15 @@ const CFG = {
   healAmount: 45,
 };
 
+// Weapon archetypes — each changes reach, damage, stamina and feel.
+export const WEAPONS = {
+  longsword: { name: "Longsword", range: 2.6, heavyRange: 3.2, arc: 1.1, heavyArc: 1.3, light: 14, heavy: 30, lightCost: 14, heavyCost: 30, color: 0xb8bcc4, len: 1.35, thick: 0.09, type: "melee" },
+  greatsword: { name: "Greatsword", range: 3.2, heavyRange: 4.0, arc: 1.2, heavyArc: 1.5, light: 22, heavy: 48, lightCost: 20, heavyCost: 40, color: 0xc8ccd4, len: 1.9, thick: 0.16, type: "melee" },
+  spear: { name: "Spear", range: 3.6, heavyRange: 4.4, arc: 0.7, heavyArc: 0.9, light: 16, heavy: 28, lightCost: 12, heavyCost: 26, color: 0xb0b0a0, len: 2.4, thick: 0.05, type: "melee" },
+  daggers: { name: "Twin Daggers", range: 2.0, heavyRange: 2.6, arc: 1.3, heavyArc: 1.5, light: 10, heavy: 20, lightCost: 9, heavyCost: 18, color: 0xd0d0d8, len: 0.9, thick: 0.07, type: "melee" },
+  staff: { name: "Ember Staff", range: 3.0, heavyRange: 3.0, arc: 1.0, heavyArc: 1.0, light: 12, heavy: 26, lightCost: 14, heavyCost: 24, color: 0x8a5a2a, len: 1.8, thick: 0.06, type: "staff" },
+};
+
 export class Player {
   constructor(scene, world, effects, audio) {
     this.scene = scene;
@@ -47,6 +56,9 @@ export class Player {
     this.maxFp = CFG.maxFp; this.fp = CFG.maxFp;
     this.flasks = CFG.flasks;
     this.souls = 0;
+    this.weaponId = "longsword";
+    this.unlocked = new Set(["longsword"]);
+    this._weaponOrder = ["longsword", "greatsword", "spear", "daggers", "staff"];
 
     this.state = "idle";      // idle|move|sprint|roll|attack|heavy|block|drink|stagger|dead
     this.stateT = 0;
@@ -130,19 +142,8 @@ export class Player {
     this.legL = mkLeg(-1);
     this.legR = mkLeg(1);
 
-    // sword in right hand
-    const sword = new THREE.Group();
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.09, 1.35, 0.03), steel);
-    blade.position.y = 0.75; blade.castShadow = true; sword.add(blade);
-    const guard = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.08, 0.08), steel);
-    sword.add(guard);
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 6), armorDark);
-    grip.position.y = -0.18; sword.add(grip);
-    sword.position.set(0, -0.85, 0.1);
-    sword.rotation.x = -0.2;
-    this.armR.add(sword);
-    this.sword = sword;
-    this._swordBaseRot = sword.rotation.clone();
+    // weapon in right hand (rebuilt by setWeapon)
+    this._buildWeapon();
 
     // small shield on left
     const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 16),
@@ -157,6 +158,43 @@ export class Player {
     this.mesh = root;
     this.scene.add(root);
     this.mesh.rotation.y = this.facing;
+  }
+
+  _buildWeapon() {
+    if (this.sword) this.armR.remove(this.sword);
+    const w = WEAPONS[this.weaponId] || WEAPONS.longsword;
+    const steel = new THREE.MeshStandardMaterial({ color: w.color, metalness: 0.9, roughness: 0.3 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1a1c22, metalness: 0.6, roughness: 0.6 });
+    const g = new THREE.Group();
+    if (w.type === "staff") {
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(w.thick, w.thick, w.len, 6), new THREE.MeshStandardMaterial({ color: 0x5a3a1a }));
+      shaft.position.y = w.len / 2 - 0.2; shaft.castShadow = true; g.add(shaft);
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 12), new THREE.MeshStandardMaterial({ color: 0xff7a2f, emissive: 0xff5a1a, emissiveIntensity: 2.5 }));
+      orb.position.y = w.len - 0.2; g.add(orb);
+    } else {
+      const blade = new THREE.Mesh(new THREE.BoxGeometry(w.thick, w.len, 0.03), steel);
+      blade.position.y = w.len / 2 + 0.1; blade.castShadow = true; g.add(blade);
+      if (this.weaponId !== "spear") { const guard = new THREE.Mesh(new THREE.BoxGeometry(w.thick * 4, 0.08, 0.08), steel); guard.position.y = 0.1; g.add(guard); }
+      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 6), dark); grip.position.y = -0.1; g.add(grip);
+    }
+    g.position.set(0, -0.85, 0.1);
+    g.rotation.x = -0.2;
+    this.armR.add(g);
+    this.sword = g;
+    this._swordBaseRot = g.rotation.clone();
+  }
+
+  setWeapon(id) {
+    if (!this.unlocked.has(id)) return;
+    if (this.weaponId === id) return;
+    this.weaponId = id;
+    this._buildWeapon();
+  }
+  unlockWeapon(id) { this.unlocked.add(id); }
+  cycleWeapon() {
+    const avail = this._weaponOrder.filter((w) => this.unlocked.has(w));
+    const i = avail.indexOf(this.weaponId);
+    this.setWeapon(avail[(i + 1) % avail.length]);
   }
 
   get alive() { return !this.dead; }
@@ -185,6 +223,11 @@ export class Player {
     if (this.lockTarget && (!this.lockTarget.alive || this._tmp.subVectors(this.lockTarget.position, this.position).length() > 28)) {
       this.lockTarget = null;
     }
+
+    // ---- weapon switching ----
+    const wkeys = ["weapon1", "weapon2", "weapon3", "weapon4", "weapon5"];
+    for (let i = 0; i < wkeys.length; i++) if (input.wasPressed(wkeys[i])) this.setWeapon(this._weaponOrder[i]);
+    if (input.wasPressed("swap")) this.cycleWeapon();
 
     // ---- movement input (camera relative) ----
     input.moveVector(this._move);
@@ -308,10 +351,11 @@ export class Player {
       }
     }
     // light attack (combo)
-    if (input.wasPressed("light") && this.stamina >= CFG.lightCost && (this.state === "idle" || this.state === "move" || this.state === "sprint" || this.state === "block" || (this.state === "attack" && this.stateT > 0.25))) {
+    const w = WEAPONS[this.weaponId] || WEAPONS.longsword;
+    if (input.wasPressed("light") && this.stamina >= w.lightCost && (this.state === "idle" || this.state === "move" || this.state === "sprint" || this.state === "block" || (this.state === "attack" && this.stateT > 0.25))) {
       if (this.state === "attack" && this.comboTimer > 0) this.comboStep = (this.comboStep + 1) % 3;
       else this.comboStep = 0;
-      this.stamina -= CFG.lightCost; this.staminaTimer = CFG.staminaDelay;
+      this.stamina -= w.lightCost; this.staminaTimer = CFG.staminaDelay;
       this.attackHitDone = false; this.swingHits.clear();
       this.setState("attack");
       this.comboTimer = 0.6;
@@ -319,8 +363,8 @@ export class Player {
       return;
     }
     // heavy attack
-    if (input.wasPressed("heavy") && this.stamina >= CFG.heavyCost && (this.state === "idle" || this.state === "move" || this.state === "sprint")) {
-      this.stamina -= CFG.heavyCost; this.staminaTimer = CFG.staminaDelay;
+    if (input.wasPressed("heavy") && this.stamina >= w.heavyCost && (this.state === "idle" || this.state === "move" || this.state === "sprint")) {
+      this.stamina -= w.heavyCost; this.staminaTimer = CFG.staminaDelay;
       this.attackHitDone = false; this.swingHits.clear();
       this.setState("heavy");
       this.audio.swing(true);
@@ -344,11 +388,19 @@ export class Player {
 
   _doHit(ctx, heavy) {
     this.attackHitDone = true;
-    const range = heavy ? CFG.heavyRange : CFG.lightRange;
-    const arc = heavy ? CFG.heavyArc : CFG.lightArc;
-    const dmgBase = heavy ? 30 : (this.comboStep === 2 ? 22 : 14);
+    const w = WEAPONS[this.weaponId] || WEAPONS.longsword;
+    // Ember Staff: heavy attack hurls a fireball instead of a melee swing.
+    if (w.type === "staff" && heavy) {
+      const from = this.position.clone().setY(this.position.y + 1.5);
+      const dir = new THREE.Vector3(Math.sin(this.facing), 0, Math.cos(this.facing));
+      if (ctx.game && ctx.game.spawnProjectile) ctx.game.spawnProjectile(from, dir, 18, w.heavy * 2, this, 0xff7a2f);
+      this.audio.swing(true);
+      return;
+    }
+    const range = heavy ? w.heavyRange : w.range;
+    const arc = heavy ? w.heavyArc : w.arc;
+    const dmgBase = heavy ? w.heavy : (this.comboStep === 2 ? Math.round(w.light * 1.5) : w.light);
     const faceX = Math.sin(this.facing), faceZ = Math.cos(this.facing);
-    let hitAny = false;
     for (const e of ctx.enemies) {
       if (!e.alive || this.swingHits.has(e.id)) continue;
       const dx = e.position.x - this.position.x, dz = e.position.z - this.position.z;
@@ -357,20 +409,16 @@ export class Player {
       const dot = (dx * faceX + dz * faceZ) / (dist || 1);
       if (dot < Math.cos(arc)) continue;
       this.swingHits.add(e.id);
-      // backstab / crit on staggered
       let crit = false;
       if (e.staggered) crit = true;
       const dmg = crit ? Math.round(dmgBase * 2.2) : dmgBase;
       e.takeDamage(dmg, { from: this.position, heavy, crit, player: this });
+      if (ctx.game && ctx.game.net) ctx.game.net.sendEnemyDamage(e.id, dmg, crit);
       this.effects.bloodBurst(e.position.clone().setY(e.position.y + 1.2), heavy ? 22 : 12, heavy ? 7 : 5);
       this.effects.damageNumber(e.position.clone().setY(e.position.y + 2.2), crit ? dmg + "!" : String(dmg), crit ? "crit" : "");
       this.effects.hitStop(crit ? 0.05 : 0.12, crit ? 0.09 : 0.05);
       this.effects.shake(heavy ? 0.5 : 0.25);
       this.audio.hit(crit);
-      hitAny = true;
-    }
-    if (!hitAny) {
-      // whoosh already played; nothing else
     }
   }
 

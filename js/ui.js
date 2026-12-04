@@ -27,6 +27,7 @@ export class UI {
     this.victory = $("victory-screen");
     this.pause = $("pause-screen");
     this.help = $("help-screen");
+    this.weaponName = $("weapon-name");
 
     // dialogue state
     this._queue = [];
@@ -44,6 +45,12 @@ export class UI {
   setFlasks(n) { this.flaskCount.textContent = n; }
   setSouls(n) { this.soulsCount.textContent = Math.floor(n).toLocaleString(); }
   setQuest(text) { this.questText.textContent = text; }
+
+  setWeapon(id) {
+    if (!this.weaponName) return;
+    const names = { longsword: "Longsword", greatsword: "Greatsword", spear: "Spear", daggers: "Twin Daggers", staff: "Ember Staff" };
+    this.weaponName.textContent = names[id] || id;
+  }
 
   showBoss(name) { this.bossName.textContent = name; this.bossBar.classList.remove("hidden"); this.bossFill.style.transform = "scaleX(1)"; }
   hideBoss() { this.bossBar.classList.add("hidden"); }
@@ -129,6 +136,7 @@ export class UI {
       ["Move", "W A S D"], ["Camera", "Mouse"], ["Sprint", "Shift"], ["Dodge roll", "Space"],
       ["Jump", "V"], ["Light attack", "J / LMB"], ["Heavy attack", "K"], ["Block / Parry", "L / RMB"],
       ["Lock-on", "Q / MMB"], ["Flask", "R"], ["Interact", "E"], ["Pause", "Esc"],
+      ["Switch weapon", "1–5 / T"],
     ];
     grid.innerHTML = rows.map(([a, k]) => `<div class="cg-row"><span class="cg-key">${k}</span><span>${a}</span></div>`).join("");
   }

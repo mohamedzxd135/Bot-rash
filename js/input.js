@@ -19,6 +19,12 @@ const KEYMAP = {
   flask: ["KeyR"],
   pause: ["Escape", "KeyP"],
   map: ["KeyM"],
+  swap: ["KeyT"],
+  weapon1: ["Digit1"],
+  weapon2: ["Digit2"],
+  weapon3: ["Digit3"],
+  weapon4: ["Digit4"],
+  weapon5: ["Digit5"],
 };
 
 export class Input {

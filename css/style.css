@@ -91,6 +91,12 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .qt-title { font-size: 10px; letter-spacing: 4px; color: var(--ember); }
 #quest-text { font-size: 14px; color: var(--ash); text-shadow: 0 1px 3px #000; }
 
+#weapon-hud {
+  position: absolute; top: 22px; left: 26px; max-width: 40vw; text-align: left;
+  font-family: var(--font-display); display: flex; flex-direction: column; gap: 3px;
+}
+#weapon-name { font-size: 14px; color: var(--ash); text-shadow: 0 1px 3px #000; }
+
 #lock-on-marker {
   position: absolute; font-size: 26px; color: var(--ember-soft);
   transform: translate(-50%, -50%); text-shadow: 0 0 10px rgba(255,122,47,0.9);
@@ -184,6 +190,16 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .title-lore { color: var(--ash-dim); font-size: 15px; line-height: 1.7; max-width: 540px; margin: 0 auto 30px; direction: rtl; }
 .title-foot { margin-top: 26px; font-size: 11px; letter-spacing: 2px; color: #5a544d; }
 
+.net-row { display: flex; gap: 8px; justify-content: center; align-items: center; margin: 0 auto 10px; }
+.net-row #net-name {
+  padding: 10px 14px; width: 180px; text-align: center; direction: ltr;
+  font-family: var(--font-display); letter-spacing: 2px; font-size: 13px; color: var(--ash);
+  background: rgba(0,0,0,0.5); border: 1px solid rgba(216,179,106,0.35); border-radius: 3px; outline: none;
+}
+.net-row #net-name:focus { border-color: var(--ember); }
+.net-row .ghost-btn { margin: 0; padding: 10px 18px; }
+.net-status { font-size: 12px; letter-spacing: 2px; color: var(--ash-dim); margin: 0 0 18px; direction: ltr; }
+
 .big-btn {
   display: block; margin: 10px auto; padding: 14px 34px; min-width: 240px;
   font-family: var(--font-display); font-size: 15px; letter-spacing: 4px; cursor: pointer;
@@ -253,12 +269,15 @@ canvas#game { position: fixed; inset: 0; width: 100%; height: 100%; display: blo
 .tbtn[data-act="jump"] { right: 128px; bottom: 92px; }
 .tbtn[data-act="lock"] { right: 60px; bottom: 150px; }
 .tbtn[data-act="flask"] { right: 4px; bottom: 158px; }
+.tbtn[data-act="swap"] { right: 70px; bottom: 214px; }
 
 /* ---------- Responsive ---------- */
 @media (max-width: 640px) {
   #bars { top: 14px; left: 14px; width: 60vw; }
   #quest-tracker { top: 14px; right: 14px; max-width: 42vw; }
   #quest-text { font-size: 12px; }
+  #weapon-hud { top: 14px; left: 14px; max-width: 40vw; }
+  #weapon-name { font-size: 12px; }
   .controls-grid { grid-template-columns: 1fr; }
   #flask { bottom: 16px; left: 16px; }
   #souls { bottom: 16px; right: 16px; }

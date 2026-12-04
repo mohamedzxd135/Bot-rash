@@ -36,6 +36,7 @@
     </div>
     <div id="souls"><span id="souls-count">0</span> <small>ASH</small></div>
     <div id="quest-tracker"><span class="qt-title">OATH</span><span id="quest-text">Seek the three Ember Seals</span></div>
+    <div id="weapon-hud"><span class="qt-title">WEAPON</span><span id="weapon-name">Longsword</span></div>
     <div id="lock-on-marker" class="hidden">◎</div>
   </div>
 
@@ -68,6 +69,11 @@
       <h2 class="game-sub">Oath of the Fallen</h2>
       <p class="title-lore">The world's fire is dying. Three Ember Seals lie scattered across the ash.
         Bear the last flame, Ashbearer — or join the fallen.</p>
+      <div class="net-row">
+        <input id="net-name" maxlength="16" placeholder="Your name" spellcheck="false" />
+        <button id="btn-connect" class="ghost-btn">Connect LAN</button>
+      </div>
+      <div id="net-status" class="net-status">○ offline (solo)</div>
       <button id="btn-start" class="big-btn">DESCEND INTO THE ASH</button>
       <button id="btn-help" class="ghost-btn">How to Play</button>
       <div class="title-foot">A 3D souls-like open world · built with Three.js</div>
@@ -114,6 +120,7 @@
       <div class="tbtn big" data-act="attack">🗡</div>
       <div class="tbtn small" data-act="block">🛡</div>
       <div class="tbtn small" data-act="jump">⤒</div>
+      <div class="tbtn small" data-act="swap">🔁</div>
     </div>
   </div>
 
