@@ -1,0 +1,13 @@
+{
+  "name": "ashen-veil",
+  "version": "1.0.0",
+  "description": "Ashen Veil: Oath of the Fallen - a 3D souls-like open world built with Three.js",
+  "type": "module",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "puppeteer": "^23.11.1"
+  }
+}

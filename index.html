@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0a0a0c" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ctext y='26' font-size='26'%3E%F0%9F%94%85%3C/text%3E%3C/svg%3E" />
+  <title>Ashen Veil — Oath of the Fallen</title>
+  <link rel="stylesheet" href="./css/style.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
+    }
+  }
+  </script>
+</head>
+<body>
+  <!-- ===================== 3D CANVAS ===================== -->
+  <canvas id="game"></canvas>
+
+  <!-- ===================== CINEMATIC OVERLAYS ===================== -->
+  <div id="vignette"></div>
+  <div id="grain"></div>
+  <div id="damage-flash"></div>
+
+  <!-- ===================== HUD ===================== -->
+  <div id="hud" class="hidden">
+    <div id="bars">
+      <div class="bar hp"><div class="bar-fill" id="hp-fill"></div><span class="bar-label">HP</span></div>
+      <div class="bar stamina"><div class="bar-fill" id="stamina-fill"></div></div>
+      <div class="bar fp"><div class="bar-fill" id="fp-fill"></div></div>
+    </div>
+    <div id="flask" title="Estus Flask">
+      <div class="flask-icon">🜂</div><span id="flask-count">3</span>
+    </div>
+    <div id="souls"><span id="souls-count">0</span> <small>ASH</small></div>
+    <div id="quest-tracker"><span class="qt-title">OATH</span><span id="quest-text">Seek the three Ember Seals</span></div>
+    <div id="lock-on-marker" class="hidden">◎</div>
+  </div>
+
+  <!-- Boss health bar -->
+  <div id="boss-bar" class="hidden">
+    <div class="boss-name" id="boss-name">Ashen Warden</div>
+    <div class="boss-track"><div class="boss-fill" id="boss-fill"></div></div>
+  </div>
+
+  <!-- Interaction prompt -->
+  <div id="prompt" class="hidden"><span id="prompt-text">E</span></div>
+
+  <!-- Floating damage numbers layer -->
+  <div id="float-layer"></div>
+
+  <!-- Subtitles / dialogue -->
+  <div id="dialogue" class="hidden">
+    <div class="dlg-speaker" id="dlg-speaker"></div>
+    <div class="dlg-text" id="dlg-text"></div>
+    <div class="dlg-hint">E / tap to continue</div>
+  </div>
+
+  <!-- Toast notifications -->
+  <div id="toasts"></div>
+
+  <!-- ===================== TITLE SCREEN ===================== -->
+  <div id="title-screen">
+    <div class="title-inner">
+      <h1 class="game-title">ASHEN VEIL</h1>
+      <h2 class="game-sub">Oath of the Fallen</h2>
+      <p class="title-lore">The world's fire is dying. Three Ember Seals lie scattered across the ash.
+        Bear the last flame, Ashbearer — or join the fallen.</p>
+      <button id="btn-start" class="big-btn">DESCEND INTO THE ASH</button>
+      <button id="btn-help" class="ghost-btn">How to Play</button>
+      <div class="title-foot">A 3D souls-like open world · built with Three.js</div>
+    </div>
+  </div>
+
+  <!-- ===================== HELP / PAUSE ===================== -->
+  <div id="help-screen" class="hidden overlay">
+    <div class="panel">
+      <h2>How to Play</h2>
+      <div class="controls-grid" id="controls-grid"></div>
+      <button id="btn-help-close" class="big-btn">BACK</button>
+    </div>
+  </div>
+
+  <div id="pause-screen" class="hidden overlay">
+    <div class="panel">
+      <h2>PAUSED</h2>
+      <button id="btn-resume" class="big-btn">RESUME</button>
+      <button id="btn-pause-help" class="ghost-btn">Controls</button>
+    </div>
+  </div>
+
+  <!-- ===================== DEATH / VICTORY ===================== -->
+  <div id="death-screen" class="hidden">
+    <div class="death-text">YOU DIED</div>
+    <div class="death-sub">The ash reclaims you…</div>
+  </div>
+
+  <div id="victory-screen" class="hidden">
+    <div class="victory-text">THE VEIL LIFTS</div>
+    <div class="victory-sub" id="victory-sub">The flame endures. Your oath is fulfilled.</div>
+    <button id="btn-continue" class="big-btn">WANDER THE ASHEN WORLD</button>
+  </div>
+
+  <!-- ===================== MOBILE CONTROLS ===================== -->
+  <div id="mobile" class="hidden">
+    <div id="joystick"><div id="joystick-knob"></div></div>
+    <div id="touch-buttons">
+      <div class="tbtn" data-act="lock">◎</div>
+      <div class="tbtn small" data-act="flask">🜂</div>
+      <div class="tbtn" data-act="roll">⟳</div>
+      <div class="tbtn" data-act="heavy">⚔</div>
+      <div class="tbtn big" data-act="attack">🗡</div>
+      <div class="tbtn small" data-act="block">🛡</div>
+      <div class="tbtn small" data-act="jump">⤒</div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
