@@ -2,6 +2,7 @@
 // dodge-roll with i-frames, stamina, lock-on, and a full melee moveset.
 import * as THREE from "three";
 import { clamp, damp, dampAngle, lerp, rand, angleDelta } from "./utils.js";
+import { createHumanoid } from "./rig.js";
 
 const UP = new THREE.Vector3(0, 1, 0);
 
@@ -89,99 +90,19 @@ export class Player {
   }
 
   _buildMesh() {
-    const armor = new THREE.MeshStandardMaterial({ color: 0x2c2f36, metalness: 0.7, roughness: 0.5 });
-    const armorDark = new THREE.MeshStandardMaterial({ color: 0x1a1c22, metalness: 0.6, roughness: 0.6 });
-    const cloth = new THREE.MeshStandardMaterial({ color: 0x5a1f1a, roughness: 0.95 });
-    const skin = new THREE.MeshStandardMaterial({ color: 0xb9a08a, roughness: 0.8 });
-    const steel = new THREE.MeshStandardMaterial({ color: 0xb8bcc4, metalness: 0.95, roughness: 0.25 });
-
-    const root = new THREE.Group();
-    const body = new THREE.Group(); root.add(body);
-    this.body = body;
-
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.0, 0.48), armor);
-    torso.position.y = 1.45; torso.castShadow = true; body.add(torso);
-    // chest emblem
-    const emblem = new THREE.Mesh(new THREE.CircleGeometry(0.16, 12),
-      new THREE.MeshStandardMaterial({ color: 0xff7a2f, emissive: 0xff5a1a, emissiveIntensity: 1.4 }));
-    emblem.position.set(0, 1.55, 0.25); body.add(emblem);
-    // tattered cape
-    const cape = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 1.2), cloth);
-    cape.position.set(0, 1.2, -0.28); cape.rotation.x = 0.15; body.add(cape);
-    this.cape = cape;
-
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 16, 12), skin);
-    head.position.y = 2.18; head.castShadow = true; body.add(head);
-    const hood = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.5, 10), armorDark);
-    hood.position.y = 2.34; body.add(hood);
-    this.head = head;
-
-    // arms
-    const mkArm = (side) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(0.55 * side, 1.85, 0);
-      const upper = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.85, 0.2), armor);
-      upper.position.y = -0.42; upper.castShadow = true; pivot.add(upper);
-      const hand = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), skin);
-      hand.position.y = -0.85; pivot.add(hand);
-      body.add(pivot);
-      return pivot;
-    };
-    this.armL = mkArm(-1);
-    this.armR = mkArm(1);
-
-    // legs
-    const mkLeg = (side) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(0.24 * side, 0.95, 0);
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.95, 0.26), armorDark);
-      leg.position.y = -0.47; leg.castShadow = true; pivot.add(leg);
-      body.add(pivot);
-      return pivot;
-    };
-    this.legL = mkLeg(-1);
-    this.legR = mkLeg(1);
-
-    // weapon in right hand (rebuilt by setWeapon)
-    this._buildWeapon();
-
-    // small shield on left
-    const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 16),
-      new THREE.MeshStandardMaterial({ color: 0x3a2a22, metalness: 0.5, roughness: 0.6 }));
-    shield.rotation.x = Math.PI / 2;
-    shield.position.set(0, -0.7, 0.15);
-    shield.castShadow = true;
-    this.armL.add(shield);
-    this.shield = shield;
-
-    root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-    this.mesh = root;
-    this.scene.add(root);
+    this.rig = createHumanoid({
+      skin: 0xb9a08a, armor: 0x2c2f36, armorDark: 0x1a1c22, cloth: 0x7a1f1a,
+      metal: 0xc8ccd4, eye: 0xff7a2f, weapon: this.weaponId, shield: true, cape: true,
+    });
+    this.mesh = this.rig.mesh;
+    this.body = this.rig.body;
+    this.head = this.rig.head;
+    this.scene.add(this.mesh);
     this.mesh.rotation.y = this.facing;
   }
 
   _buildWeapon() {
-    if (this.sword) this.armR.remove(this.sword);
-    const w = WEAPONS[this.weaponId] || WEAPONS.longsword;
-    const steel = new THREE.MeshStandardMaterial({ color: w.color, metalness: 0.9, roughness: 0.3 });
-    const dark = new THREE.MeshStandardMaterial({ color: 0x1a1c22, metalness: 0.6, roughness: 0.6 });
-    const g = new THREE.Group();
-    if (w.type === "staff") {
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(w.thick, w.thick, w.len, 6), new THREE.MeshStandardMaterial({ color: 0x5a3a1a }));
-      shaft.position.y = w.len / 2 - 0.2; shaft.castShadow = true; g.add(shaft);
-      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 12), new THREE.MeshStandardMaterial({ color: 0xff7a2f, emissive: 0xff5a1a, emissiveIntensity: 2.5 }));
-      orb.position.y = w.len - 0.2; g.add(orb);
-    } else {
-      const blade = new THREE.Mesh(new THREE.BoxGeometry(w.thick, w.len, 0.03), steel);
-      blade.position.y = w.len / 2 + 0.1; blade.castShadow = true; g.add(blade);
-      if (this.weaponId !== "spear") { const guard = new THREE.Mesh(new THREE.BoxGeometry(w.thick * 4, 0.08, 0.08), steel); guard.position.y = 0.1; g.add(guard); }
-      const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.3, 6), dark); grip.position.y = -0.1; g.add(grip);
-    }
-    g.position.set(0, -0.85, 0.1);
-    g.rotation.x = -0.2;
-    this.armR.add(g);
-    this.sword = g;
-    this._swordBaseRot = g.rotation.clone();
+    if (this.rig) this.rig.setWeapon(this.weaponId);
   }
 
   setWeapon(id) {
@@ -473,8 +394,7 @@ export class Player {
   }
   _updateDead(dt) {
     this.velocity.multiplyScalar(1 - Math.min(1, dt * 4));
-    this.body.rotation.z = damp(this.body.rotation.z, Math.PI / 2, 4, dt);
-    this.body.position.y = damp(this.body.position.y, 0.3, 4, dt);
+    if (this.rig) this.rig.animate(dt, { state: "dead", speed: 0, t: this.stateT, baseY: this.position.y });
     this.mesh.position.copy(this.position);
   }
 
@@ -485,8 +405,10 @@ export class Player {
     this.position.copy(pos);
     this.position.y = this.world.heightAt(pos.x, pos.z);
     this.velocity.set(0, 0, 0);
-    this.body.rotation.set(0, 0, 0);
-    this.body.position.set(0, 0, 0);
+    if (this.rig) {
+      for (const bone of this.rig.bones) bone.rotation.set(0, 0, 0);
+      this.rig.bones[0].position.set(0, 0.95, 0);
+    }
     this.lockTarget = null;
     this.setState("idle");
     this.mesh.position.copy(this.position);
@@ -511,82 +433,12 @@ export class Player {
 
   // ---------------- procedural animation ----------------
   _animate(dt, hspeed) {
-    const t = this.stateT;
-    let legAmp = 0, armAmp = 0, lean = 0, bodyY = 0, bodyRoll = 0;
-    const moving = hspeed > 0.4 && (this.state === "move" || this.state === "sprint");
-
-    if (moving) {
-      this.animPhase += dt * (this.state === "sprint" ? 12 : 8);
-      const s = Math.sin(this.animPhase), c = Math.cos(this.animPhase);
-      legAmp = 0.7; armAmp = 0.5;
-      this.legL.rotation.x = s * legAmp;
-      this.legR.rotation.x = -s * legAmp;
-      this.armL.rotation.x = -s * armAmp;
-      this.armR.rotation.x = s * armAmp;
-      lean = this.state === "sprint" ? 0.25 : 0.08;
-      bodyY = Math.abs(c) * 0.05;
-    } else {
-      this.legL.rotation.x = damp(this.legL.rotation.x, 0, 8, dt);
-      this.legR.rotation.x = damp(this.legR.rotation.x, 0, 8, dt);
-      this.armL.rotation.x = damp(this.armL.rotation.x, 0, 8, dt);
-      this.armR.rotation.x = damp(this.armR.rotation.x, 0, 8, dt);
-      bodyY = Math.sin(performance.now() / 700) * 0.02;
-    }
-
-    // state overrides
-    if (this.state === "roll") {
-      const p = t / CFG.rollTime;
-      this.body.rotation.x = p * Math.PI * 2;
-      bodyY = -0.3 + Math.sin(p * Math.PI) * 0.2;
-      this.legL.rotation.x = 1.2; this.legR.rotation.x = 1.2;
-      this.armL.rotation.x = 1.4; this.armR.rotation.x = 1.4;
-    } else {
-      this.body.rotation.x = damp(this.body.rotation.x % (Math.PI * 2), 0, 10, dt);
-      if (Math.abs(this.body.rotation.x) > Math.PI) this.body.rotation.x = 0;
-    }
-
-    if (this.state === "attack" || this.state === "heavy") {
-      const heavy = this.state === "heavy";
-      const windup = heavy ? 0.42 : 0.14;
-      const active = heavy ? 0.22 : 0.16;
-      const total = windup + active + 0.2;
-      const p = clamp(t / total, 0, 1);
-      // sword swing arc
-      let swing;
-      if (t < windup) swing = lerp(-2.2, -0.6, t / windup); // raise
-      else if (t < windup + active) swing = lerp(-0.6, 1.4, (t - windup) / active); // slash
-      else swing = lerp(1.4, 0, (t - windup - active) / 0.2);
-      this.armR.rotation.x = swing;
-      this.armR.rotation.z = heavy ? 0.4 : 0.15;
-      this.body.rotation.y = Math.sin(p * Math.PI) * (heavy ? 0.6 : 0.35) * (this.comboStep === 1 ? -1 : 1);
-      lean = 0.15;
-      if (t >= windup && t <= windup + active) this.sword.rotation.z = -0.4;
-      else this.sword.rotation.z = damp(this.sword.rotation.z, 0, 10, dt);
-    } else {
-      this.armR.rotation.z = damp(this.armR.rotation.z, 0, 8, dt);
-      this.body.rotation.y = damp(this.body.rotation.y, 0, 8, dt);
-      this.sword.rotation.z = damp(this.sword.rotation.z, 0, 8, dt);
-    }
-
-    if (this.state === "block") {
-      this.armL.rotation.x = damp(this.armL.rotation.x, -1.5, 12, dt);
-      this.armL.rotation.z = damp(this.armL.rotation.z, 0.5, 12, dt);
-      this.armR.rotation.x = damp(this.armR.rotation.x, -0.4, 12, dt);
-      lean = 0.1;
-    } else {
-      this.armL.rotation.z = damp(this.armL.rotation.z, 0, 8, dt);
-    }
-
-    if (this.state === "drink") {
-      this.armR.rotation.x = damp(this.armR.rotation.x, -2.4, 10, dt);
-      this.head.rotation.x = damp(this.head.rotation.x, -0.3, 8, dt);
-    } else {
-      this.head.rotation.x = damp(this.head.rotation.x, 0, 8, dt);
-    }
-
-    this.body.position.y = damp(this.body.position.y, bodyY, 10, dt);
-    this.body.rotation.z = damp(this.body.rotation.z, bodyRoll, 8, dt);
-    // lean forward relative to facing
-    this.body.rotation.x = this.state === "roll" ? this.body.rotation.x : damp(this.body.rotation.x, lean, 8, dt);
+    if (!this.rig) return;
+    this.rig.animate(dt, {
+      state: this.state, speed: hspeed, t: this.stateT,
+      comboStep: this.comboStep, baseY: this.position.y,
+    });
+    this.mesh.position.copy(this.position);
+    this.mesh.rotation.y = this.facing;
   }
 }

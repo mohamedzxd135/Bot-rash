@@ -20,6 +20,7 @@ const KEYMAP = {
   pause: ["Escape", "KeyP"],
   map: ["KeyM"],
   swap: ["KeyT"],
+  fp: ["KeyF"],
   weapon1: ["Digit1"],
   weapon2: ["Digit2"],
   weapon3: ["Digit3"],

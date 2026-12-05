@@ -11,6 +11,7 @@ import { Input } from "./input.js";
 import { UI } from "./ui.js";
 import { Story } from "./story.js";
 import { NetClient } from "./net.js";
+import { buildFirstPersonArms } from "./rig.js";
 
 const IS_TOUCH = ("ontouchstart" in window) || navigator.maxTouchPoints > 0 ||
   (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
@@ -46,6 +47,15 @@ class Game {
     this.playerLight = new THREE.PointLight(0xffb27a, 1.6, 16, 2);
     this.playerLight.castShadow = false;
     this.scene.add(this.playerLight);
+
+    // first-person mode + camera-attached view model
+    this.fpMode = false;
+    this.scene.add(this.camera);
+    this.viewModel = buildFirstPersonArms(this.player.weaponId);
+    this.viewModel.position.set(0.28, -0.32, -0.55);
+    this.viewModel.visible = false;
+    this.camera.add(this.viewModel);
+    this._fpToggle = false;
     this.ui = new UI();
     this.input = new Input(this.canvas);
     this.net = new NetClient(this.scene);
@@ -233,6 +243,7 @@ class Game {
   _doRespawn() {
     this.ui.showDeath(false);
     this.player.respawn(this.respawnPoint);
+    this.player.mesh.visible = !this.fpMode;
     this.respawnEnemies();
     this.state = "playing";
     this.ui.showHUD(true);
@@ -295,12 +306,25 @@ class Game {
     this._onResize();
   }
 
+  _setFP(on) {
+    this.fpMode = on;
+    this.player.mesh.visible = !on;
+    if (this.viewModel) this.camera.remove(this.viewModel);
+    this.viewModel = buildFirstPersonArms(this.player.weaponId);
+    this.viewModel.position.set(0.28, -0.32, -0.55);
+    this.viewModel.visible = on;
+    this.camera.add(this.viewModel);
+    if (this.ui && this.ui.toast) this.ui.toast(on ? "First-person view" : "Third-person view", false);
+  }
+
   _updateGame(gdt, dt) {
     if (this.input.wasPressed("pause") && this.state !== "dead") {
       if (this.state === "playing") { this.state = "paused"; this.ui.showPause(true); if (document.pointerLockElement) document.exitPointerLock(); }
       else if (this.state === "paused") this._resume();
     }
     if (this.state === "paused") { this.world.update(0, this.player.position); return; }
+
+    if (this.input.wasPressed("fp") && this.state === "playing") this._setFP(!this.fpMode);
 
     let interactPressed = this.input.wasPressed("interact") || this._interactQueued;
     this._interactQueued = false;
@@ -320,6 +344,14 @@ class Game {
         this.net.sendState(this.player.position, this.player.facing, this.player.state, this.player.hp);
       }
       this.ui.setWeapon(this.player.weaponId);
+      if (this.fpMode && this._fpWeapon !== this.player.weaponId) {
+        this._fpWeapon = this.player.weaponId;
+        if (this.viewModel) this.camera.remove(this.viewModel);
+        this.viewModel = buildFirstPersonArms(this.player.weaponId);
+        this.viewModel.position.set(0.28, -0.32, -0.55);
+        this.viewModel.visible = true;
+        this.camera.add(this.viewModel);
+      }
     } else if (this.state === "dead") {
       this.player.update(gdt, { ...ctx, input: { wasPressed: () => false, isDown: () => false, moveVector: () => ({ x: 0, y: 0 }) } });
       this.deathTimer += dt;
@@ -396,6 +428,19 @@ class Game {
     if (this.state === "playing") {
       this.camYawT -= this._look.x * sens;
       this.camPitchT = clamp(this.camPitchT + this._look.y * sens, 0.08, 1.15);
+    }
+    if (this.fpMode) {
+      this.camYaw = this.camYawT; this.camPitch = this.camPitchT;
+      this.player.facing = this.camYawT;
+      this.effects.getShakeOffset(this._proj);
+      this.camera.position.set(this.player.position.x, this.player.position.y + 1.62, this.player.position.z).add(this._proj);
+      this.camera.rotation.set(-this.camPitch, this.camYaw, 0, "YXZ");
+      if (this.viewModel) {
+        const sp = this.player.velocity.length();
+        const bob = Math.sin(this.time * (6 + sp)) * 0.012 * (sp > 0.5 ? 1 : 0.3);
+        this.viewModel.position.set(0.28 + bob, -0.32 + Math.abs(bob), -0.55);
+      }
+      return;
     }
     let targetYaw = this.camYawT;
     const lock = this.player.lockTarget;

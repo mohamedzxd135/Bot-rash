@@ -18,6 +18,8 @@ export const WORLD = {
   seraph: new THREE.Vector3(330, 0, -300),   // Veiled Seraph — secret mesa
   caves: new THREE.Vector3(-230, 0, 160),
   secret: new THREE.Vector3(330, 0, -300),
+  dragon: new THREE.Vector3(360, 0, 120),
+  demon: new THREE.Vector3(-380, 0, -60),
   sunDir: new THREE.Vector3(0.62, 0.28, -0.73).normalize(),
   zones: [
     { id: "hub", name: "Ember Shrine", biome: "hub", pos: new THREE.Vector3(0, 0, 0), r: 30 },
@@ -29,6 +31,8 @@ export const WORLD = {
     { id: "caves", name: "Hollow Caves", biome: "caves", pos: new THREE.Vector3(-230, 0, 160), r: 62 },
     { id: "king", name: "Throne of the Hollow King", biome: "boss", pos: new THREE.Vector3(-250, 0, 185), r: 30 },
     { id: "secret", name: "The Veil's Heart", biome: "secret", pos: new THREE.Vector3(330, 0, -300), r: 40 },
+    { id: "dragon", name: "Vharoth's Lair", biome: "infernal", pos: new THREE.Vector3(360, 0, 120), r: 46 },
+    { id: "demon", name: "Malgrath's Fortress", biome: "infernal", pos: new THREE.Vector3(-380, 0, -60), r: 44 },
   ],
 };
 
@@ -55,6 +59,10 @@ export class World {
     h = lerp(h, 2.0, smoothstep(34, 18, Math.hypot(x - WORLD.boss.x, z - WORLD.boss.z)) * 0.9);
     h = lerp(h, 1.0, smoothstep(30, 16, Math.hypot(x - WORLD.king.x, z - WORLD.king.z)) * 0.9);
     h = lerp(h, 18.0, smoothstep(30, 20, Math.hypot(x - WORLD.seraph.x, z - WORLD.seraph.z)) * 0.95);
+    // dragon lair arena
+    h = lerp(h, 3.0, smoothstep(40, 22, Math.hypot(x - WORLD.dragon.x, z - WORLD.dragon.z)) * 0.92);
+    // demon fortress arena
+    h = lerp(h, 4.0, smoothstep(38, 20, Math.hypot(x - WORLD.demon.x, z - WORLD.demon.z)) * 0.92);
     const r = Math.hypot(x, z);
     const rim = smoothstep(438, 470, r);
     h += rim * 60 + rim * rim * 50;
@@ -64,11 +72,13 @@ export class World {
   build() {
     this._buildSky();
     this._buildLights();
+    this._makeTextures();
     this._buildTerrain();
     this._buildProps();
     this._buildRuins();
     this._buildCaves();
     this._buildSecret();
+    this._buildInfernal();
     this._buildLandmarks();
     this._buildBonfire();
     this._buildInteractables();
@@ -127,6 +137,49 @@ export class World {
     // local definition everywhere without a swarm of costly point lights.
   }
 
+  _makeTextures() {
+    const mk = (kind) => {
+      const c = document.createElement("canvas");
+      c.width = c.height = 256;
+      const g = c.getContext("2d");
+      if (kind === "ground") {
+        g.fillStyle = "#b8b0a0"; g.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 12000; i++) {
+          const v = Math.random() * 70;
+          g.fillStyle = `rgba(${150 + v},${140 + v * 0.9},${120 + v * 0.7},0.5)`;
+          g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+        }
+      } else if (kind === "stone") {
+        g.fillStyle = "#5a564e"; g.fillRect(0, 0, 256, 256);
+        for (let ry = 0; ry < 8; ry++) for (let rx = 0; rx < 4; rx++) {
+          const off = (ry % 2) * 32, v = Math.random() * 26;
+          g.fillStyle = `rgb(${96 + v},${90 + v},${80 + v})`;
+          g.fillRect(rx * 64 + off, ry * 32, 60, 28);
+        }
+      } else if (kind === "wood") {
+        g.fillStyle = "#4a3420"; g.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 50; i++) {
+          g.strokeStyle = `rgba(${30 + Math.random() * 30},${20 + Math.random() * 20},${10 + Math.random() * 10},0.6)`;
+          g.beginPath(); g.moveTo(i * 5, 0); g.lineTo(i * 5 + Math.random() * 8, 256); g.stroke();
+        }
+      } else {
+        g.fillStyle = "#3a2c20"; g.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 70; i++) {
+          g.strokeStyle = `rgba(${16 + Math.random() * 18},${12 + Math.random() * 12},${6 + Math.random() * 8},0.7)`;
+          const x = Math.random() * 256; g.beginPath(); g.moveTo(x, 0); g.lineTo(x + Math.random() * 10, 256); g.stroke();
+        }
+      }
+      const t = new THREE.CanvasTexture(c);
+      t.wrapS = t.wrapT = THREE.RepeatWrapping;
+      t.anisotropy = 4;
+      return t;
+    };
+    this.texGround = mk("ground"); this.texGround.repeat.set(80, 80);
+    this.texStone = mk("stone");
+    this.texWood = mk("wood");
+    this.texBark = mk("bark");
+  }
+
   _buildTerrain() {
     const seg = this.lowFx ? 140 : 220;
     const geo = new THREE.PlaneGeometry(WORLD.size, WORLD.size, seg, seg);
@@ -155,7 +208,7 @@ export class World {
     }
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
-    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }));
+    const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0, map: this.texGround }));
     mesh.receiveShadow = !this.lowFx;
     this.scene.add(mesh);
     this.terrain = mesh;
@@ -190,7 +243,7 @@ export class World {
       return this.heightAt(x, z) < 30;
     });
     const trunkGeo = new THREE.CylinderGeometry(0.28, 0.5, 5, 6); trunkGeo.translate(0, 2.5, 0);
-    const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x2a2018, roughness: 1 }), treePts.length);
+    const trunks = new THREE.InstancedMesh(trunkGeo, new THREE.MeshStandardMaterial({ color: 0x8a8a8a, roughness: 1, map: this.texBark }), treePts.length);
     trunks.castShadow = !this.lowFx; trunks.receiveShadow = true;
     const canGeo = new THREE.ConeGeometry(2.4, 5.5, 7); canGeo.translate(0, 6.5, 0);
     const cans = new THREE.InstancedMesh(canGeo, new THREE.MeshStandardMaterial({ color: 0x1d2a1c, roughness: 1 }), treePts.length);
@@ -248,8 +301,9 @@ export class World {
 
   _buildRuins() {
     const cx = 80, cz = -40, baseY = this.heightAt(cx, cz);
-    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x4a463f, roughness: 0.9, metalness: 0.05 });
-    const darkStone = new THREE.MeshStandardMaterial({ color: 0x35322d, roughness: 0.95 });
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.9, metalness: 0.05, map: this.texStone });
+    const darkStone = new THREE.MeshStandardMaterial({ color: 0x9a9a9a, roughness: 0.95, map: this.texStone });
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0x9a8a7a, roughness: 0.9, map: this.texWood });
     const group = new THREE.Group(); group.position.set(cx, baseY, cz);
     const addBox = (w, h, d, x, y, z, mat = stoneMat, collide = true) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
@@ -257,7 +311,7 @@ export class World {
       if (collide) this.colliders.push({ x: cx + x, z: cz + z, r: Math.max(w, d) * 0.55 });
       return m;
     };
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(34, 0.6, 44), darkStone);
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(34, 0.6, 44), woodMat);
     floor.position.y = 0.3; floor.receiveShadow = true; group.add(floor);
     addBox(2, 12, 44, -17, 6, 0);
     addBox(2, 9, 20, 17, 4.5, -12);
@@ -362,6 +416,38 @@ export class World {
   }
 
   // ---- landmark beacons: tall soft light shafts visible from afar ----
+  _buildInfernal() {
+    const rng = makeRng(9091);
+    const arenas = [
+      { p: WORLD.dragon, r: 30, lava: 0xff4a12 },
+      { p: WORLD.demon, r: 28, lava: 0xff2a08 },
+    ];
+    const obsidian = new THREE.MeshStandardMaterial({ color: 0x14100e, roughness: 0.4, metalness: 0.3, emissive: 0x1a0a04, emissiveIntensity: 0.4 });
+    for (const a of arenas) {
+      const gy = this.heightAt(a.p.x, a.p.z);
+      const lava = new THREE.Mesh(new THREE.CircleGeometry(a.r, 32),
+        new THREE.MeshBasicMaterial({ color: a.lava, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }));
+      lava.rotation.x = -Math.PI / 2; lava.position.set(a.p.x, gy + 0.05, a.p.z);
+      this.scene.add(lava);
+      for (let i = 0; i < 10; i++) {
+        const ang = i / 10 * 6.28, rr = a.r * 0.85;
+        const x = a.p.x + Math.cos(ang) * rr, z = a.p.z + Math.sin(ang) * rr, y = this.heightAt(x, z), h = 5 + rng() * 6;
+        const m = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.0, h, 6), obsidian);
+        m.position.set(x, y + h / 2, z); m.castShadow = !this.lowFx; m.receiveShadow = true;
+        this.scene.add(m); this.colliders.push({ x, z, r: 0.9 });
+      }
+      for (let i = 0; i < 4; i++) {
+        const ang = i / 4 * 6.28 + 0.4, rr = a.r * 0.5;
+        const x = a.p.x + Math.cos(ang) * rr, z = a.p.z + Math.sin(ang) * rr, y = this.heightAt(x, z);
+        const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.25, 0.4, 8), obsidian);
+        bowl.position.set(x, y + 1.0, z); this.scene.add(bowl);
+        const fire = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.8, 8),
+          new THREE.MeshBasicMaterial({ color: a.lava, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+        fire.position.set(x, y + 1.5, z); this.scene.add(fire);
+      }
+    }
+  }
+
   _buildLandmarks() {
     const defs = [
       { p: WORLD.boss, c: 0xff5a1a }, { p: WORLD.king, c: 0x8a6aff },
@@ -439,6 +525,12 @@ export class World {
     const kg = new THREE.Vector3(-165, 0, 120);
     this.kingGatePos = new THREE.Vector3(kg.x, this.heightAt(kg.x, kg.z), kg.z);
     this.interactables.push({ pos: this.kingGatePos.clone(), radius: 4, type: "bossgate", id: "kinggate", label: "Enter the Hollow Throne" });
+    const dg = new THREE.Vector3(WORLD.dragon.x - 34, 0, WORLD.dragon.z);
+    this.dragonGatePos = new THREE.Vector3(dg.x, this.heightAt(dg.x, dg.z), dg.z);
+    this.interactables.push({ pos: this.dragonGatePos.clone(), radius: 4, type: "bossgate", id: "dragongate", label: "Enter Vharoth's Lair" });
+    const mg = new THREE.Vector3(WORLD.demon.x + 32, 0, WORLD.demon.z);
+    this.demonGatePos = new THREE.Vector3(mg.x, this.heightAt(mg.x, mg.z), mg.z);
+    this.interactables.push({ pos: this.demonGatePos.clone(), radius: 4, type: "bossgate", id: "demongate", label: "Enter Malgrath's Fortress" });
 
     const pw = new THREE.Vector3(-40, 0, -95);
     this.interactables.push({ pos: new THREE.Vector3(pw.x, this.heightAt(pw.x, pw.z), pw.z), radius: 3.5, type: "portal", id: "portal_whisper", label: "Step through the Veil", data: { to: "secret" } });
@@ -483,6 +575,10 @@ export class World {
       { zone: "caves", type: "caster", n: 2, c: [-230, 160], spread: 30 },
       { zone: "secret", type: "wraith", n: 3, c: [330, -300], spread: 26 },
       { zone: "secret", type: "caster", n: 1, c: [330, -300], spread: 20 },
+      { zone: "dragon", type: "revenant", n: 3, c: [360, 120], spread: 30 },
+      { zone: "dragon", type: "demon", n: 2, c: [360, 120], spread: 26 },
+      { zone: "demon", type: "demon", n: 3, c: [-380, -60], spread: 28 },
+      { zone: "demon", type: "revenant", n: 2, c: [-380, -60], spread: 24 },
     ];
     const rng = makeRng(555);
     for (const d of defs) {
@@ -495,6 +591,8 @@ export class World {
     this.spawnPoints.push({ pos: new THREE.Vector3(WORLD.boss.x, this.heightAt(WORLD.boss.x, WORLD.boss.z), WORLD.boss.z), type: "boss", zone: "boss" });
     this.spawnPoints.push({ pos: new THREE.Vector3(WORLD.king.x, this.heightAt(WORLD.king.x, WORLD.king.z), WORLD.king.z), type: "boss_king", zone: "king" });
     this.spawnPoints.push({ pos: new THREE.Vector3(WORLD.seraph.x, this.heightAt(WORLD.seraph.x, WORLD.seraph.z), WORLD.seraph.z), type: "boss_seraph", zone: "secret" });
+    this.spawnPoints.push({ pos: new THREE.Vector3(WORLD.dragon.x, this.heightAt(WORLD.dragon.x, WORLD.dragon.z), WORLD.dragon.z), type: "boss_dragon", zone: "dragon" });
+    this.spawnPoints.push({ pos: new THREE.Vector3(WORLD.demon.x, this.heightAt(WORLD.demon.x, WORLD.demon.z), WORLD.demon.z), type: "boss_demonlord", zone: "demon" });
   }
 
   _buildAmbientEmbers() {

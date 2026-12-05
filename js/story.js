@@ -218,6 +218,10 @@ export class Story {
       this.game.startBossFight("warden");
     } else if (id === "kinggate") {
       this.game.startBossFight("king");
+    } else if (id === "dragongate") {
+      this.game.startBossFight("dragon");
+    } else if (id === "demongate") {
+      this.game.startBossFight("demonlord");
     }
   }
 
@@ -240,6 +244,18 @@ export class Story {
     } else if (kind === "seraph") {
       this._updateQuest();
       this.game.onVictory(true);
+    } else if (kind === "dragon") {
+      this.player.souls += 800;
+      this.audio.levelup();
+      this.ui.toast("Vharoth, the Ash Dragon has fallen", true);
+      this.ui.say([{ speaker: "The Scorched Sky", text: "The dragon's fire gutters out. Ash rains upward for a heartbeat, then stills." }]);
+      this._updateQuest();
+    } else if (kind === "demonlord") {
+      this.player.souls += 700;
+      this.audio.levelup();
+      this.ui.toast("Malgrath, the Demon Lord is banished", true);
+      this.ui.say([{ speaker: "The Fortress", text: "The demon lord dissolves into cinders. The fortress falls silent, its fires dimming." }]);
+      this._updateQuest();
     } else {
       this.bossDefeated = true;
       this._updateQuest();

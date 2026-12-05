@@ -2,6 +2,7 @@
 // archers, plus wraiths, brutes and casters — and three multi-phase bosses.
 import * as THREE from "three";
 import { clamp, damp, dampAngle, lerp, rand, choice, dist2D } from "./utils.js";
+import { createHumanoid, createDragon } from "./rig.js";
 
 let _id = 1;
 
@@ -13,12 +14,16 @@ const STATS = {
   wraith: { hp: 30, speed: 5.0, dmg: 16, aggro: 24, range: 2.4, windup: 0.4, recover: 0.55, souls: 70, radius: 0.5, scale: 1.0, color: 0x8aa0b8 },
   brute: { hp: 170, speed: 2.4, dmg: 28, aggro: 18, range: 3.2, windup: 0.8, recover: 1.1, souls: 140, radius: 0.9, scale: 1.5, color: 0x4a3a30 },
   caster: { hp: 40, speed: 2.8, dmg: 18, aggro: 28, range: 18, windup: 0.8, recover: 1.2, souls: 80, radius: 0.5, scale: 1.0, color: 0x5a3a6a },
+  revenant: { hp: 120, speed: 3.1, dmg: 22, aggro: 20, range: 2.6, windup: 0.55, recover: 0.8, souls: 110, radius: 0.6, scale: 1.05, color: 0x2a3a30 },
+  demon: { hp: 150, speed: 3.6, dmg: 26, aggro: 22, range: 2.8, windup: 0.5, recover: 0.7, souls: 130, radius: 0.7, scale: 1.15, color: 0x8a2a1a },
 };
 
 const BOSS_DEFS = {
   warden: { name: "Ashen Warden, Keeper of the Last Flame", hp: 950, speed: 3.4, dmg: 26, radius: 1.3, scale: 1.9, color: 0x1e2026, glow: 0xff5a1a, souls: 1000, phases: [0.6, 0.3] },
   king: { name: "The Hollow King", hp: 1300, speed: 2.8, dmg: 30, radius: 1.6, scale: 2.2, color: 0x2a2438, glow: 0x8a6aff, souls: 1500, phases: [0.66, 0.33] },
   seraph: { name: "Veiled Seraph of the Heart", hp: 1150, speed: 4.6, dmg: 24, radius: 1.1, scale: 1.7, color: 0x2a3a4a, glow: 0x6ad0ff, souls: 2000, phases: [0.7, 0.35] },
+  dragon: { name: "Vharoth, the Ash Dragon", hp: 1600, speed: 3.6, dmg: 34, radius: 2.2, scale: 1.5, color: 0x4a1e12, glow: 0xff5a1a, souls: 2500, phases: [0.65, 0.3] },
+  demonlord: { name: "Malgrath, the Demon Lord", hp: 1450, speed: 3.2, dmg: 32, radius: 1.5, scale: 2.0, color: 0x3a1414, glow: 0xff3010, souls: 2200, phases: [0.66, 0.33] },
 };
 
 export class Enemy {
@@ -53,68 +58,29 @@ export class Enemy {
   }
 
   _buildMesh(s) {
-    const g = new THREE.Group();
-    const col = new THREE.Color(s.color);
-    const bodyMat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.9, metalness: this.type === "knight" ? 0.6 : 0.1 });
-    const darkMat = new THREE.MeshStandardMaterial({ color: col.clone().multiplyScalar(0.6), roughness: 1 });
-    const eyeColor = this.type === "wraith" ? 0x6ad0ff : this.type === "caster" ? 0xff6aff : 0xff3020;
-    const eyeMat = new THREE.MeshStandardMaterial({ color: eyeColor, emissive: eyeColor, emissiveIntensity: 2.5 });
-
-    if (this.type === "hound") {
-      const body = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.5, 1.3), bodyMat); body.position.y = 0.7; body.castShadow = true; g.add(body);
-      const head = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.5), darkMat); head.position.set(0, 0.8, 0.8); head.castShadow = true; g.add(head);
-      const e1 = new THREE.Mesh(new THREE.SphereGeometry(0.06, 6, 6), eyeMat); e1.position.set(0.12, 0.9, 1.0); g.add(e1);
-      const e2 = e1.clone(); e2.position.x = -0.12; g.add(e2);
-      this.legs = [];
-      for (const [lx, lz] of [[-0.22, 0.5], [0.22, 0.5], [-0.22, -0.5], [0.22, -0.5]]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.6, 0.14), darkMat);
-        leg.position.set(lx, 0.3, lz); leg.castShadow = true; g.add(leg); this.legs.push(leg);
-      }
-      this.head = head;
+    const t = this.type;
+    let rig;
+    if (t === "dragon") {
+      rig = createDragon({ color: s.color || 0x3a1a1a, glow: 0xff4a1a, scale: s.scale || 1 });
+    } else if (t === "hound") {
+      rig = createDragon({ color: s.color || 0x3a2f2a, glow: 0xff3020, scale: (s.scale || 1) * 0.55, wings: false });
     } else {
-      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.0, 0.45), bodyMat); torso.position.y = 1.4; torso.castShadow = true; g.add(torso);
-      const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), darkMat); head.position.y = 2.1; head.castShadow = true; g.add(head);
-      const e1 = new THREE.Mesh(new THREE.SphereGeometry(0.05, 6, 6), eyeMat); e1.position.set(0.09, 2.12, 0.2); g.add(e1);
-      const e2 = e1.clone(); e2.position.x = -0.09; g.add(e2);
-      this.head = head;
-      this.armL = new THREE.Group(); this.armL.position.set(-0.5, 1.8, 0);
-      const al = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.8, 0.18), bodyMat); al.position.y = -0.4; al.castShadow = true; this.armL.add(al); g.add(this.armL);
-      this.armR = new THREE.Group(); this.armR.position.set(0.5, 1.8, 0);
-      const ar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.8, 0.18), bodyMat); ar.position.y = -0.4; ar.castShadow = true; this.armR.add(ar); g.add(this.armR);
-      this.legL = new THREE.Group(); this.legL.position.set(-0.22, 0.9, 0);
-      const ll = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.9, 0.24), darkMat); ll.position.y = -0.45; ll.castShadow = true; this.legL.add(ll); g.add(this.legL);
-      this.legR = new THREE.Group(); this.legR.position.set(0.22, 0.9, 0);
-      const lr = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.9, 0.24), darkMat); lr.position.y = -0.45; lr.castShadow = true; this.legR.add(lr); g.add(this.legR);
-
-      if (this.type === "archer") {
-        const bow = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 6, 12, Math.PI), new THREE.MeshStandardMaterial({ color: 0x5a3a1a }));
-        bow.position.set(0, -0.5, 0.2); bow.rotation.z = Math.PI / 2; this.armL.add(bow);
-      } else if (this.type === "caster") {
-        const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.8, 6), new THREE.MeshStandardMaterial({ color: 0x3a2a1a }));
-        staff.position.set(0, -0.4, 0.1); this.armR.add(staff);
-        const orb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), new THREE.MeshStandardMaterial({ color: 0xff6aff, emissive: 0xff3aff, emissiveIntensity: 2.5 }));
-        orb.position.set(0, 0.55, 0.1); this.armR.add(orb);
-      } else {
-        const sw = new THREE.Group();
-        const blade = new THREE.Mesh(new THREE.BoxGeometry(this.type === "brute" ? 0.16 : 0.08, this.type === "brute" ? 1.6 : 1.2, 0.03), new THREE.MeshStandardMaterial({ color: 0x9a9aa2, metalness: 0.9, roughness: 0.3 }));
-        blade.position.y = 0.65; blade.castShadow = true; sw.add(blade);
-        sw.position.set(0, -0.8, 0.1); this.armR.add(sw); this.weapon = sw;
-        if (this.type === "knight") {
-          const shield = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.08, 12), new THREE.MeshStandardMaterial({ color: 0x2a2a30, metalness: 0.6, roughness: 0.5 }));
-          shield.rotation.x = Math.PI / 2; shield.position.set(0, -0.6, 0.15); this.armL.add(shield);
-        }
-      }
-      if (this.type === "wraith") {
-        // ghostly lower wisp instead of legs
-        this.legL.visible = false; this.legR.visible = false;
-        const wisp = new THREE.Mesh(new THREE.ConeGeometry(0.35, 1.2, 8), new THREE.MeshStandardMaterial({ color: 0x8aa0b8, emissive: 0x4a6a8a, emissiveIntensity: 0.8, transparent: true, opacity: 0.6 }));
-        wisp.position.y = 0.5; wisp.rotation.x = Math.PI; g.add(wisp);
-      }
+      const cfg = {
+        hollow: { weapon: "sword", shield: false, cape: true, eye: 0xff3020 },
+        knight: { weapon: "sword", shield: true, cape: false, eye: 0xff3020, armor: 0x2c2f36, armorDark: 0x1a1c22 },
+        archer: { weapon: "none", shield: false, cape: true, eye: 0xffaa30, armor: 0x4a3a2a },
+        brute: { weapon: "greatsword", shield: false, cape: false, eye: 0xff3020, scale: 1.5, horns: true, armor: 0x4a3a30 },
+        wraith: { weapon: "none", shield: false, cape: true, eye: 0x6ad0ff, floating: true, armor: 0x3a4a5a, skin: 0x8aa0b8 },
+        caster: { weapon: "staff", shield: false, cape: true, eye: 0xff6aff, armor: 0x5a3a6a },
+        revenant: { weapon: "sword", shield: true, cape: false, eye: 0x30ff80, armor: 0x2a3a30, skin: 0x6a7a6a },
+        demon: { weapon: "greatsword", shield: false, cape: false, eye: 0xff5020, horns: true, wings: true, armor: 0x3a1414, skin: 0x8a2a1a, scale: 1.15 },
+      }[t] || { weapon: "sword", shield: false, cape: true, eye: 0xff3020 };
+      rig = createHumanoid(Object.assign({ scale: s.scale || 1, metal: 0x9a9aa2, cloth: 0x3a1414 }, cfg));
     }
-    g.scale.setScalar(s.scale);
-    g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-    this.mesh = g;
-    this.bodyMat = bodyMat;
+    this.rig = rig;
+    this.mesh = rig.mesh;
+    this.bodyMat = null;
+    this.weapon = rig.weaponGroup || null;
   }
 
   takeDamage(amount, opts = {}) {
@@ -223,8 +189,14 @@ export class Enemy {
   _applyTransform() {
     this.mesh.position.copy(this.position);
     this.mesh.rotation.y = this.facing;
-    if (this.hitFlash > 0) { this.bodyMat.emissive = new THREE.Color(0xff4030); this.bodyMat.emissiveIntensity = this.hitFlash * 1.5; }
-    else this.bodyMat.emissiveIntensity = 0;
+    if (this.rig && this.rig.kind === "humanoid" && !this.rig.opts.floating) {
+      // hit flash handled via emissive on the skinned material
+      const m = this.rig.mesh.material;
+      if (m && m.emissive) {
+        if (this.hitFlash > 0) { m.emissive.setHex(0xff4030); m.emissiveIntensity = this.hitFlash * 1.2; }
+        else m.emissiveIntensity = 0;
+      }
+    }
     if (this.type === "wraith") this.mesh.position.y = this.position.y + 0.4 + Math.sin(this.animPhase * 2) * 0.15;
   }
   _updateDeath(dt, effects) {
@@ -235,21 +207,9 @@ export class Enemy {
     if (this.deathT > 3) this.mesh.visible = false;
   }
   _animate(dt, hspeed, attacking = false) {
-    this.animPhase += dt * (2 + hspeed * 1.5);
-    if (this.type === "hound") {
-      const s = Math.sin(this.animPhase * 2);
-      if (this.legs) this.legs.forEach((l, i) => (l.rotation.x = s * (i % 2 ? 0.6 : -0.6) * clamp(hspeed, 0.2, 1)));
-      this.head.rotation.x = attacking ? -0.4 : 0; return;
-    }
-    const s = Math.sin(this.animPhase * 2), amp = clamp(hspeed * 0.18, 0, 0.7);
-    if (this.legL && this.legL.visible) {
-      this.legL.rotation.x = s * amp; this.legR.rotation.x = -s * amp;
-      this.armL.rotation.x = -s * amp * 0.6;
-      this.armR.rotation.x = attacking ? -1.8 + Math.sin(this.animPhase * 6) * 0.3 : s * amp * 0.6;
-      if (attacking && this.state === "windup") this.armR.rotation.x = lerp(0, -2.4, clamp(this.stateT / this.stats.windup, 0, 1));
-    } else {
-      this.armL.rotation.x = -s * amp * 0.4; this.armR.rotation.x = attacking ? -1.6 : s * amp * 0.4;
-    }
+    if (!this.rig) return;
+    const st = attacking ? (this.state === "windup" ? "windup" : "attack") : (this.state === "chase" ? "move" : this.state === "idle" ? "idle" : this.state);
+    this.rig.animate(dt, { state: st, speed: hspeed, t: this.stateT, baseY: this.position.y });
   }
 }
 
@@ -267,10 +227,21 @@ export class Boss extends Enemy {
     this.maxHp = def.hp; this.hp = def.hp;
     this.speed = def.speed; this.damage = def.dmg; this.radius = def.radius;
     this.phase = 1; this.attackCd = 1.5; this.currentAttack = null; this.engaged = false; this.dead = false;
-    this.mesh.scale.setScalar(def.scale);
-    this.bodyMat.color = new THREE.Color(def.color);
-    this.bodyMat.metalness = 0.8; this.bodyMat.roughness = 0.4;
-    if (this.weapon) this.weapon.scale.set(1.6, 1.8, 1.6);
+    this.scene.remove(this.mesh);
+    const bossCfg = {
+      warden: { weapon: "greatsword", cape: true, horns: true, eye: def.glow, armor: 0x1e2026, armorDark: 0x0e0e12 },
+      king: { weapon: "staff", cape: true, eye: def.glow, armor: 0x2a2438, armorDark: 0x14121e },
+      seraph: { weapon: "staff", cape: true, eye: def.glow, floating: true, wings: true, armor: 0x2a3a4a, armorDark: 0x16222e },
+      demonlord: { weapon: "greatsword", cape: false, horns: true, wings: true, eye: def.glow, armor: 0x3a1414, skin: 0x8a2a1a },
+      dragon: null,
+    }[kind];
+    if (kind === "dragon") this.rig = createDragon({ color: def.color, glow: def.glow, scale: def.scale });
+    else this.rig = createHumanoid(Object.assign({ scale: def.scale, metal: 0xc8ccd4, cloth: 0x2a1414 }, bossCfg));
+    this.mesh = this.rig.mesh;
+    this.mesh.position.copy(this.position);
+    this.mesh.rotation.y = this.facing;
+    this.scene.add(this.mesh);
+    this.weapon = this.rig.weaponGroup || null;
     const glow = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 12),
       new THREE.MeshStandardMaterial({ color: def.glow, emissive: def.glow, emissiveIntensity: 3 }));
     glow.position.set(0, 1.5, 0.3); this.mesh.add(glow); this.chestGlow = glow;
@@ -278,11 +249,6 @@ export class Boss extends Enemy {
     // lights in the scene); the chest glow + bloom-like emissive carry it.
     this.aura = null;
     this.name = def.name;
-    if (kind === "seraph") {
-      // seraph has no legs (floats) and a staff
-      if (this.legL) this.legL.visible = false;
-      if (this.legR) this.legR.visible = false;
-    }
   }
 
   update(dt, ctx) {
@@ -431,23 +397,13 @@ export class Boss extends Enemy {
   }
 
   _bossAnimate(dt, hspeed) {
-    this.animPhase += dt * (2 + hspeed);
-    const s = Math.sin(this.animPhase * 2), amp = clamp(hspeed * 0.12, 0, 0.5);
-    if (this.legL && this.legL.visible) {
-      this.legL.rotation.x = s * amp; this.legR.rotation.x = -s * amp;
-    }
-    if (this.armR) {
-      if (this.state === "windup") {
-        this.armR.rotation.x = lerp(0, -2.6, clamp(this.stateT / (this.currentAttack ? this.currentAttack.windup : 0.7), 0, 1));
-        if (this.armL) this.armL.rotation.x = -0.4;
-      } else if (this.state === "exec" || this.state === "charge") {
-        this.armR.rotation.x = 1.2;
-      } else {
-        this.armR.rotation.x = damp(this.armR.rotation.x, s * amp * 0.5, 6, dt);
-        if (this.armL) this.armL.rotation.x = damp(this.armL.rotation.x, -s * amp * 0.5, 6, dt);
-      }
-    }
-    if (this.chestGlow) this.chestGlow.material.emissiveIntensity = 2.5 + Math.sin(this.animPhase * 3) * 1.0 + (this.phase - 1) * 0.8;
+    if (!this.rig) return;
+    let st = "chase";
+    if (this.state === "windup") st = "windup";
+    else if (this.state === "exec" || this.state === "charge") st = "attack";
+    else if (this.state === "recover") st = "idle";
+    this.rig.animate(dt, { state: st, speed: hspeed, t: this.stateT, baseY: this.position.y });
+    if (this.chestGlow) this.chestGlow.material.emissiveIntensity = 2.5 + Math.sin((this.rig.phase || 0) * 3) * 1.0 + (this.phase - 1) * 0.8;
   }
 }
 
@@ -455,5 +411,7 @@ export function createEnemy(scene, world, type, pos, zone) {
   if (type === "boss") return new Boss(scene, world, "warden", pos);
   if (type === "boss_king") return new Boss(scene, world, "king", pos);
   if (type === "boss_seraph") return new Boss(scene, world, "seraph", pos);
+  if (type === "boss_dragon") return new Boss(scene, world, "dragon", pos);
+  if (type === "boss_demonlord") return new Boss(scene, world, "demonlord", pos);
   return new Enemy(scene, world, type, pos, zone);
 }
