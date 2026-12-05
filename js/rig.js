@@ -212,7 +212,12 @@ export function createHumanoid(opts = {}) {
   mb.add(new THREE.BoxGeometry(0.24, 0.5, 0.04), bi("spine1"), C.cloth, compose(0, 1.05, 0.14));
 
   const geom = mb.build();
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.35 });
+  // A small emissive floor keeps the sculpted body readable even in the dark
+  // night scenes (pure-black armor would otherwise vanish against the world).
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.55, metalness: 0.35,
+    emissive: 0x2a2630, emissiveIntensity: 0.55,
+  });
   const mesh = new THREE.SkinnedMesh(geom, mat);
   mesh.castShadow = true; mesh.receiveShadow = true;
   mesh.frustumCulled = false;
@@ -286,7 +291,7 @@ export function createHumanoid(opts = {}) {
     cg.setAttribute("color", new THREE.Float32BufferAttribute(arr.col, 3));
     cg.setAttribute("skinIndex", new THREE.Uint16BufferAttribute(arr.idx, 4));
     cg.setAttribute("skinWeight", new THREE.Float32BufferAttribute(arr.w, 4));
-    const capeMesh = new THREE.SkinnedMesh(cg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide }));
+    const capeMesh = new THREE.SkinnedMesh(cg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.95, side: THREE.DoubleSide, emissive: 0x2a1418, emissiveIntensity: 0.5 }));
     capeMesh.castShadow = true; capeMesh.frustumCulled = false;
     // cape uses same skeleton
     mesh.add(capeMesh); capeMesh.bind(skeleton);
@@ -303,7 +308,14 @@ export function createHumanoid(opts = {}) {
     R.weapon.add(wg); rig.weaponGroup = wg;
   };
   if (O.weapon !== "none") rig.setWeapon(O.weapon);
-  if (O.shield) { const sh = buildShield(); sh.position.set(0, -0.05, 0.1); R.handL.add(sh); rig.shield = sh; }
+  // Shield is parented to the chest (not the hand) so it stays oriented with the
+  // torso and can be driven to a reliable "in front" pose while blocking.
+  if (O.shield) {
+    const sh = buildShield();
+    sh.position.set(-0.34, -0.12, 0.3);
+    R.chest.add(sh);
+    rig.shield = sh;
+  }
 
   rig.mesh.scale.setScalar(O.scale);
 
@@ -379,6 +391,21 @@ export function createHumanoid(opts = {}) {
     D(index["spine1"], leanX * 0.5, twistY * 0.3, 0);
     D(index["chest"], leanX * 0.5, twistY * 0.7, 0);
     D(index["head"], -leanX * 0.5, -twistY * 0.5, 0);
+    // shield: rest on the left forearm, swing to the front while blocking
+    if (rig.shield) {
+      const sh = rig.shield;
+      if (st === "block") {
+        sh.position.x = damp(sh.position.x, 0.0, 12, dt);
+        sh.position.y = damp(sh.position.y, -0.05, 12, dt);
+        sh.position.z = damp(sh.position.z, 0.52, 12, dt);
+        sh.rotation.y = damp(sh.rotation.y, 0, 12, dt);
+      } else {
+        sh.position.x = damp(sh.position.x, -0.34, 8, dt);
+        sh.position.y = damp(sh.position.y, -0.12, 8, dt);
+        sh.position.z = damp(sh.position.z, 0.3, 8, dt);
+        sh.rotation.y = damp(sh.rotation.y, 0.25, 8, dt);
+      }
+    }
     // cape sway
     if (O.cape) {
       D(index["cape1"], 0.1 + Math.sin(ph * 0.8) * 0.05 + spd * 0.02, 0, 0, 6);

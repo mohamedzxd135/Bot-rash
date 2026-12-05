@@ -117,7 +117,7 @@ export class World {
   }
 
   _buildLights() {
-    const sun = new THREE.DirectionalLight(0xffb070, 2.4);
+    const sun = new THREE.DirectionalLight(0xffb070, 3.1);
     sun.position.copy(WORLD.sunDir).multiplyScalar(120);
     sun.castShadow = !this.lowFx;
     const sm = this.lowFx ? 1024 : 2048;
@@ -128,9 +128,9 @@ export class World {
     this.scene.add(sun, sun.target);
     this.sun = sun;
 
-    this.scene.add(new THREE.HemisphereLight(0x4a4266, 0x160f0a, 0.7));
-    this.scene.add(new THREE.AmbientLight(0x241a24, 0.5));
-    const rim = new THREE.DirectionalLight(0x4060a0, 0.5);
+    this.scene.add(new THREE.HemisphereLight(0x6a6488, 0x2a2018, 1.5));
+    this.scene.add(new THREE.AmbientLight(0x3a2e3a, 1.0));
+    const rim = new THREE.DirectionalLight(0x6a86c8, 0.8);
     rim.position.set(-0.6, 0.4, 0.7).multiplyScalar(90);
     this.scene.add(rim);
     // A single warm point light that follows the player (added in main) gives

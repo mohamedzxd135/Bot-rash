@@ -1,6 +1,7 @@
-// server.js — zero-dependency static file server + WebSocket LAN multiplayer.
-// Run with `npm run dev` / `npm start`. Serves the game and a tiny relay so
-// devices on the same hotspot / Wi-Fi can play together.
+// server.js — zero-dependency static file server + WebSocket LAN multiplayer
+// with named ROOMS (join codes). Run with `npm run dev` / `npm start`.
+// Friends on the same hotspot / Wi-Fi open http://<host-ip>:5173 and join the
+// same room code to see and fight alongside each other.
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize, dirname } from "node:path";
@@ -23,7 +24,8 @@ const MIME = {
 
 // ----------------------------- WebSocket relay -----------------------------
 const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-const clients = new Set(); // { socket, id, name, state, alive }
+const clients = new Set();          // { socket, id, name, state, alive, room }
+const rooms = new Map();            // roomName -> Set(client)
 let nextId = 1;
 
 function wsSend(socket, obj) {
@@ -36,15 +38,29 @@ function wsSend(socket, obj) {
   else { header = Buffer.alloc(10); header[0] = 0x81; header[1] = 127; header.writeBigUInt64BE(BigInt(len), 2); }
   try { socket.write(Buffer.concat([header, data])); } catch { /* ignore */ }
 }
-function broadcast(obj, exceptId = null) {
+function roomMembers(room) {
+  const set = rooms.get(room);
+  if (!set) return [];
+  return [...set].filter((c) => c.alive);
+}
+function playerList(room) {
+  return roomMembers(room).map((c) => ({ id: c.id, name: c.name, state: c.state }));
+}
+function broadcast(obj, exceptId = null, room = null) {
+  const targets = room ? roomMembers(room) : [...clients];
   const str = JSON.stringify(obj);
-  for (const c of clients) {
+  for (const c of targets) {
     if (!c.alive || c.id === exceptId) continue;
     wsSend(c.socket, JSON.parse(str));
   }
 }
-function playerList() {
-  return [...clients].filter((c) => c.alive).map((c) => ({ id: c.id, name: c.name, state: c.state }));
+function roomSummary() {
+  const out = [];
+  for (const [name, set] of rooms) {
+    const n = [...set].filter((c) => c.alive).length;
+    if (n > 0) out.push({ name, count: n });
+  }
+  return out;
 }
 
 function handleUpgrade(req, socket) {
@@ -56,14 +72,24 @@ function handleUpgrade(req, socket) {
     "Upgrade: websocket\r\nConnection: Upgrade\r\n" +
     "Sec-WebSocket-Accept: " + accept + "\r\n\r\n"
   );
-  const client = { socket, id: nextId++, name: "Ashbearer", state: null, alive: true };
+  const client = { socket, id: nextId++, name: "Ashbearer", state: null, alive: true, room: null };
   clients.add(client);
-  socket.on("close", () => { client.alive = false; clients.delete(client); broadcast({ t: "leave", id: client.id }); });
-  socket.on("error", () => { client.alive = false; clients.delete(client); });
+
+  const leave = () => {
+    client.alive = false;
+    clients.delete(client);
+    if (client.room) {
+      const set = rooms.get(client.room);
+      if (set) { set.delete(client); if (set.size === 0) rooms.delete(client.room); }
+      broadcast({ t: "leave", id: client.id }, null, client.room);
+    }
+  };
+  socket.on("close", leave);
+  socket.on("error", leave);
+
   let buf = Buffer.alloc(0);
   socket.on("data", (chunk) => {
     buf = Buffer.concat([buf, chunk]);
-    // parse as many frames as available
     while (buf.length >= 2) {
       const b0 = buf[0], b1 = buf[1];
       const opcode = b0 & 0x0f;
@@ -85,14 +111,23 @@ function handleUpgrade(req, socket) {
         let msg;
         try { msg = JSON.parse(payload.toString("utf8")); } catch { continue; }
         if (msg.t === "join") {
-          client.name = String(msg.name || "Ashbearer").slice(0, 16);
-          wsSend(socket, { t: "welcome", id: client.id, players: playerList() });
-          broadcast({ t: "join", id: client.id, name: client.name }, client.id);
+          // (re)join a room
+          if (client.room) {
+            const prev = rooms.get(client.room);
+            if (prev) { prev.delete(client); if (prev.size === 0) rooms.delete(client.room); }
+          }
+          client.name = String(msg.name || "Ashbearer").slice(0, 16) || "Ashbearer";
+          client.room = String(msg.room || "main").trim().slice(0, 24) || "main";
+          let set = rooms.get(client.room);
+          if (!set) { set = new Set(); rooms.set(client.room, set); }
+          set.add(client);
+          wsSend(socket, { t: "welcome", id: client.id, room: client.room, players: playerList(client.room) });
+          broadcast({ t: "join", id: client.id, name: client.name }, client.id, client.room);
         } else if (msg.t === "state") {
           client.state = msg;
-          broadcast({ t: "state", id: client.id, p: msg.p, ry: msg.ry, anim: msg.anim, hp: msg.hp }, client.id);
+          broadcast({ t: "state", id: client.id, p: msg.p, ry: msg.ry, anim: msg.anim, hp: msg.hp }, client.id, client.room);
         } else if (msg.t === "edmg") {
-          broadcast({ t: "edmg", eid: msg.eid, dmg: msg.dmg, crit: msg.crit, from: client.id }, client.id);
+          broadcast({ t: "edmg", eid: msg.eid, dmg: msg.dmg, crit: msg.crit, from: client.id }, client.id, client.room);
         } else if (msg.t === "ping") {
           wsSend(socket, { t: "pong" });
         }
@@ -106,6 +141,12 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://${req.headers.host}`);
     let pathname = decodeURIComponent(url.pathname);
+    // Host/join helper: JSON with the machine's LAN addresses + active rooms.
+    if (pathname === "/info") {
+      const body = JSON.stringify({ port: PORT, ips: lanIPs(), rooms: roomSummary() });
+      res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-cache" });
+      res.end(body); return;
+    }
     if (pathname === "/") pathname = "/index.html";
     const safe = normalize(pathname).replace(/^(\.\.[/\\])+/, "");
     const filePath = join(ROOT, safe);
@@ -134,5 +175,5 @@ server.listen(PORT, () => {
   console.log(`  Local:   http://localhost:${PORT}`);
   const ips = lanIPs();
   if (ips.length) console.log(`  LAN:     http://${ips[0]}:${PORT}   (share this with friends on the same hotspot)`);
-  console.log(`  Multiplayer relay ready on port ${PORT} (WebSocket)\n`);
+  console.log(`  Multiplayer relay ready on port ${PORT} (WebSocket, rooms enabled)\n`);
 });

@@ -75,11 +75,17 @@
       <h2 class="game-sub">Oath of the Fallen</h2>
       <p class="title-lore">The world's fire is dying. Three Ember Seals lie scattered across the ash.
         Bear the last flame, Ashbearer — or join the fallen.</p>
-      <div class="net-row">
+      <div class="net-panel">
         <input id="net-name" maxlength="16" placeholder="Your name" spellcheck="false" />
-        <button id="btn-connect" class="ghost-btn">Connect LAN</button>
+        <input id="net-room" maxlength="24" placeholder="Room code (e.g. EMBER)" spellcheck="false" />
+        <input id="net-host" maxlength="40" placeholder="Host IP (optional) e.g. 192.168.1.5:5173" spellcheck="false" />
+        <div class="net-btns">
+          <button id="btn-host" class="ghost-btn">Host room</button>
+          <button id="btn-connect" class="ghost-btn">Join</button>
+        </div>
       </div>
       <div id="net-status" class="net-status">○ offline (solo)</div>
+      <div id="net-share" class="net-share hidden"></div>
       <button id="btn-start" class="big-btn">DESCEND INTO THE ASH</button>
       <button id="btn-help" class="ghost-btn">How to Play</button>
       <div class="title-foot">A 3D souls-like open world · built with Three.js</div>

@@ -30,7 +30,7 @@ class Game {
     this.renderer.shadowMap.enabled = !LOWFX;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.05;
+    this.renderer.toneMappingExposure = 1.45;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     this.scene = new THREE.Scene();
@@ -44,7 +44,7 @@ class Game {
 
     // A single warm point light that follows the player, giving local
     // definition everywhere without a swarm of costly point lights.
-    this.playerLight = new THREE.PointLight(0xffb27a, 1.6, 16, 2);
+    this.playerLight = new THREE.PointLight(0xffb27a, 6.0, 22, 2);
     this.playerLight.castShadow = false;
     this.scene.add(this.playerLight);
 
@@ -110,13 +110,35 @@ class Game {
   }
 
   _bindUI() {
+    // Pre-fill room/host from a shared link like ?room=EMBER&host=192.168.1.5:5173
+    try {
+      const q = new URLSearchParams(location.search);
+      const rq = q.get("room"), hq = q.get("host");
+      if (rq) { const el = document.getElementById("net-room"); if (el) el.value = rq; }
+      if (hq) { const el = document.getElementById("net-host"); if (el) el.value = hq; }
+    } catch { /* ignore */ }
     const startAudio = () => { this.audio.init(); this.audio.resume(); };
-    const startNet = () => {
-      const name = (document.getElementById("net-name").value || "Ashbearer").trim().slice(0, 16);
-      if (!this.net.connected) this.net.connect(name || "Ashbearer");
+    const readNet = () => ({
+      name: (document.getElementById("net-name").value || "Ashbearer").trim().slice(0, 16) || "Ashbearer",
+      room: (document.getElementById("net-room").value || "").trim().slice(0, 24),
+      host: (document.getElementById("net-host").value || "").trim(),
+    });
+    const doConnect = (asHost) => {
+      const { name, room, host } = readNet();
+      let code = room;
+      if (asHost && !code) {
+        code = Math.random().toString(36).slice(2, 8).toUpperCase();
+        const el = document.getElementById("net-room"); if (el) el.value = code;
+      }
+      if (asHost || !this.net.connected) {
+        this.net.connect({ name, room: code || "main", host });
+        if (asHost) { this._fetchInfo(); this._showShare(code || "main"); }
+      }
     };
     document.getElementById("btn-start").addEventListener("click", () => {
-      startAudio(); startNet();
+      startAudio();
+      const { room, host } = readNet();
+      if (room || host) doConnect(false); // auto-join if a room/host was entered
       this.ui.showTitle(false);
       this.ui.showHUD(true);
       this.state = "playing";
@@ -125,8 +147,10 @@ class Game {
       this.ui.toast("Bear the last flame", true);
       if (!IS_TOUCH) this.canvas.requestPointerLock?.();
     });
+    const hostBtn = document.getElementById("btn-host");
+    if (hostBtn) hostBtn.addEventListener("click", () => { startAudio(); doConnect(true); });
     const connBtn = document.getElementById("btn-connect");
-    if (connBtn) connBtn.addEventListener("click", () => { startAudio(); startNet(); });
+    if (connBtn) connBtn.addEventListener("click", () => { startAudio(); doConnect(false); });
     document.getElementById("btn-help").addEventListener("click", () => this.ui.showHelp(true));
     document.getElementById("btn-help-close").addEventListener("click", () => { this.ui.showHelp(false); if (this.state === "paused") this.ui.showPause(true); });
     document.getElementById("btn-pause-help").addEventListener("click", () => { this.ui.showPause(false); this.ui.showHelp(true); });
@@ -144,7 +168,16 @@ class Game {
     // net status + remote combat
     this.net.onStatus = (s) => {
       const el = document.getElementById("net-status");
-      if (el) el.textContent = s === "connected" ? "● LAN connected" : s === "connecting" ? "connecting…" : "○ offline (solo)";
+      if (!el) return;
+      const room = this.net.room || "main";
+      if (s === "connected") el.textContent = `● Room ${room} — connected`;
+      else if (s === "connecting") el.textContent = "connecting…";
+      else if (s === "error") el.textContent = "○ connection failed (check IP / server)";
+      else el.textContent = "○ offline (solo)";
+    };
+    this.net.onRoster = (n) => {
+      const el = document.getElementById("net-status");
+      if (el && this.net.connected) el.textContent = `● Room ${this.net.room} — ${n} player${n > 1 ? "s" : ""}`;
     };
     this.net.onRemoteDamage = (eid, dmg, crit) => {
       const e = this.enemies.find((x) => x.id === eid && x.alive);
@@ -153,6 +186,33 @@ class Game {
       this.effects.bloodBurst(e.position.clone().setY(e.position.y + 1.2), crit ? 18 : 10, 5);
       this.effects.damageNumber(e.position.clone().setY(e.position.y + 2.2), String(dmg), crit ? "crit" : "");
     };
+  }
+
+  async _fetchInfo() {
+    try {
+      const r = await fetch("/info");
+      const j = await r.json();
+      this._hostIPs = j.ips || [];
+      if (this._pendingShare) this._showShare(this._pendingShare);
+      return j;
+    } catch { this._hostIPs = []; return null; }
+  }
+
+  _showShare(code) {
+    this._pendingShare = code;
+    const el = document.getElementById("net-share");
+    if (!el) return;
+    const ips = this._hostIPs && this._hostIPs.length ? this._hostIPs : [];
+    const ip = ips[0] || "localhost";
+    const url = `http://${ip}:5173/`;
+    const ipList = ips.length ? ips.join(", ") : ip;
+    el.innerHTML =
+      `Room code: <b>${code}</b><br>` +
+      `Friends on the same hotspot / Wi-Fi open: <code>${url}</code><br>` +
+      `They enter name + code <b>${code}</b> and press <b>Join</b>.<br>` +
+      `Or from an installed game: host <code>${ip}:5173</code> + code <b>${code}</b>.` +
+      (ips.length > 1 ? `<br>Your IPs: ${ipList}` : "");
+    el.classList.remove("hidden");
   }
 
   _onResize() {

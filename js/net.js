@@ -1,5 +1,6 @@
-// net.js — LAN multiplayer client (WebSocket). Renders remote Ashbearers as
-// ghostly figures with name tags, and relays combat damage to peers.
+// net.js — LAN multiplayer client (WebSocket) with named rooms (join codes)
+// and optional manual host (IP:port). Renders remote Ashbearers as ghostly
+// figures with name tags, and relays combat damage to peers in the same room.
 import * as THREE from "three";
 import { damp, dampAngle, clamp } from "./utils.js";
 
@@ -26,8 +27,8 @@ function nameSprite(name) {
 function buildGhost() {
   const g = new THREE.Group();
   const mat = new THREE.MeshStandardMaterial({
-    color: 0x6a7a8a, emissive: 0x2a4a6a, emissiveIntensity: 0.6,
-    transparent: true, opacity: 0.55, roughness: 0.6, metalness: 0.3,
+    color: 0x8aa0b8, emissive: 0x3a6a9a, emissiveIntensity: 0.8,
+    transparent: true, opacity: 0.6, roughness: 0.6, metalness: 0.3,
   });
   const torso = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.0, 0.45), mat);
   torso.position.y = 1.4; g.add(torso);
@@ -41,6 +42,18 @@ function buildGhost() {
   return g;
 }
 
+// Turn user input ("192.168.1.5", "192.168.1.5:5173", "http://x:5173") into a
+// ws(s):// URL. Falls back to the current page host when host is empty.
+function buildWsUrl(host) {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  if (!host) return `${proto}://${location.host}`;
+  let h = String(host).trim();
+  if (/^wss?:\/\//i.test(h)) return h;
+  h = h.replace(/^https?:\/\//i, "");
+  if (!/:\d+$/.test(h)) h += ":5173"; // default game port
+  return `${proto}://${h}`;
+}
+
 export class NetClient {
   constructor(scene) {
     this.scene = scene;
@@ -48,18 +61,24 @@ export class NetClient {
     this.connected = false;
     this.id = null;
     this.name = "Ashbearer";
-    this.remotes = new Map(); // id -> { mesh, tx,ty,tz,try, hp, anim, name }
+    this.room = "main";
+    this.serverHost = "";      // host the client is connected to (IP:port)
+    this.remotes = new Map();  // id -> { mesh, tx,ty,tz,tyaw, hp, anim, name }
     this.sendAcc = 0;
     this.status = "offline";
     this.onStatus = null;
     this.onJoin = null;
+    this.onRoster = null;      // (playersInRoom) => void
     this.latency = 0;
   }
 
-  connect(name) {
-    this.name = name || "Ashbearer";
-    const proto = location.protocol === "https:" ? "wss" : "ws";
-    const url = `${proto}://${location.host}`;
+  // opts: { name, room, host }
+  connect(opts = {}) {
+    const o = typeof opts === "string" ? { name: opts } : opts;
+    this.name = (o.name || "Ashbearer").trim().slice(0, 16) || "Ashbearer";
+    this.room = (o.room || "main").trim().slice(0, 24) || "main";
+    this.serverHost = o.host || "";
+    const url = buildWsUrl(this.serverHost);
     this.status = "connecting";
     this._emit();
     let ws;
@@ -69,8 +88,8 @@ export class NetClient {
       this.connected = true;
       this.status = "connected";
       this._emit();
-      ws.send(JSON.stringify({ t: "join", name: this.name }));
-      if (this.onJoin) this.onJoin(this.name);
+      ws.send(JSON.stringify({ t: "join", name: this.name, room: this.room }));
+      if (this.onJoin) this.onJoin(this.name, this.room);
     };
     ws.onclose = () => { this.connected = false; this.status = "offline"; this._emit(); this._clearRemotes(); };
     ws.onerror = () => { this.status = "error"; this._emit(); };
@@ -78,11 +97,16 @@ export class NetClient {
       let m; try { m = JSON.parse(ev.data); } catch { return; }
       if (m.t === "welcome") {
         this.id = m.id;
+        if (m.room) this.room = m.room;
+        this._clearRemotes();
         for (const p of m.players) if (p.id !== this.id) this._addRemote(p.id, p.name);
+        if (this.onRoster) this.onRoster(m.players.filter((p) => p.id !== this.id).length + 1);
       } else if (m.t === "join") {
         this._addRemote(m.id, m.name);
+        if (this.onRoster) this.onRoster(this.remotes.size + 1);
       } else if (m.t === "leave") {
         this._removeRemote(m.id);
+        if (this.onRoster) this.onRoster(this.remotes.size + 1);
       } else if (m.t === "state") {
         const r = this.remotes.get(m.id) || this._addRemote(m.id, "Ashbearer");
         if (m.p) { r.tx = m.p[0]; r.ty = m.p[1]; r.tz = m.p[2]; }
@@ -101,6 +125,7 @@ export class NetClient {
     const mesh = buildGhost();
     const tag = nameSprite(name);
     tag.position.y = 2.7; mesh.add(tag);
+    mesh.position.set(0, 0, 0);
     this.scene.add(mesh);
     const r = { mesh, tx: 0, ty: 0, tz: 0, tyaw: 0, anim: "idle", hp: 100, name, tag };
     this.remotes.set(id, r);
@@ -124,6 +149,7 @@ export class NetClient {
   update(dt) {
     for (const r of this.remotes.values()) {
       const m = r.mesh;
+      const k = 1 - Math.pow(0.0001, dt); // frame-rate independent smoothing
       m.position.x = damp(m.position.x, r.tx, 12, dt);
       m.position.y = damp(m.position.y, r.ty, 12, dt);
       m.position.z = damp(m.position.z, r.tz, 12, dt);

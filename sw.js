@@ -2,7 +2,7 @@
 // Precache the full game (local three.js, modules, styles, icons) so the game
 // runs with no network after the first visit (installed PWA / exe / apk).
 
-const VERSION = "ashen-veil-v2";
+const VERSION = "ashen-veil-v3";
 const PRECACHE = `./precache-${VERSION}`;
 
 // App shell: everything the game needs to boot offline.
