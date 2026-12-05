@@ -1,0 +1,87 @@
+name: Build Game (EXE + APK)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, "kilo/**" ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Windows desktop build -> .exe (portable + NSIS installer)
+  # ---------------------------------------------------------------------------
+  exe:
+    name: Build Windows EXE
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build portable + installer
+        run: npm run build:exe
+
+      - name: Upload EXE artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: AshenVeil-Windows-EXE
+          path: |
+            dist-exe/*.exe
+          if-no-files-found: error
+
+  # ---------------------------------------------------------------------------
+  # Android build -> .apk (debug, installable on any phone)
+  # ---------------------------------------------------------------------------
+  apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Prepare web assets (www/)
+        run: npm run prepare:www
+
+      - name: Add Android platform
+        run: npx cap add android || true
+
+      - name: Sync Capacitor
+        run: npx cap sync android
+
+      - name: Build debug APK
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AshenVeil-Android-APK
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

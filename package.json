@@ -1,13 +1,24 @@
 {
   "name": "ashen-veil",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Ashen Veil: Oath of the Fallen - a 3D souls-like open world built with Three.js",
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
     "dev": "node server.js",
-    "start": "node server.js"
+    "start": "node server.js",
+    "prepare:www": "node scripts/prepare-www.mjs",
+    "build:exe": "electron-builder --config electron-builder.yml",
+    "build:apk": "npm run prepare:www && npx cap sync android && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
     "puppeteer": "^23.11.1"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^6.1.2",
+    "@capacitor/cli": "^6.1.2",
+    "@capacitor/core": "^6.1.2",
+    "electron": "^31.3.1",
+    "electron-builder": "^24.13.3"
   }
 }

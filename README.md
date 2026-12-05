@@ -141,3 +141,32 @@ js/
 - **أعداء جدد**: Revenant (هيكل مدرّع) وDemon (مجنّح).
 - **بيئة جديدة**: أوكار الجحيم (Infernal) — حمم متوهجة، أعمدة سبج، ومجامر نار.
 - **خامات محسّنة (Textures)**: أرضيات حجرية/خشبية، لحاء أشجار، وأرض بتفاصيل إجرائية (CanvasTexture) تُمزج مع الألوان.
+
+---
+
+## التشغيل بدون إنترنت + PWA (نسخة 3)
+
+- **يعمل أوفلاين بالكامل**: Three.js مُضمَّن محلياً في `vendor/three.module.js` (لا اتصال بالإنترنت).
+- **PWA**: `manifest.json` + `sw.js` (Service Worker) يخزّن اللعبة كاملة للعمل دون اتصال بعد أول زيارة. قابلة للتثبيت على الهاتف وسطح المكتب.
+- **أيقونات**: `icons/icon-192.png`, `icon-512.png`, `icon-192-maskable.png`.
+
+## البناء إلى EXE و APK (GitHub Actions)
+
+الملف `.github/workflows/build.yml` يبني تلقائياً:
+
+- **EXE (Windows)**: Electron + electron-builder → نسخة محمولة (portable) + مُثبِّت (NSIS).
+- **APK (Android)**: Capacitor → APK قابل للتثبيت على أي هاتف.
+
+شغّل الـ workflow يدوياً من تبويب **Actions** في GitHub (زر *Run workflow*)، أو ادفع إلى `main`. ستجد الملفات في قسم *Artifacts*:
+
+- `AshenVeil-Windows-EXE` (`.exe`)
+- `AshenVeil-Android-APK` (`.apk`)
+
+### البناء محلياً
+
+```bash
+npm install
+npm run build:exe     # -> dist-exe/*.exe
+npm run prepare:www   # يجهّز www/ للأندرويد
+npm run build:apk     # -> android/app/build/outputs/apk/debug/*.apk
+```

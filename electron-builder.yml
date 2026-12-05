@@ -1,0 +1,36 @@
+appId: com.ashenveil.game
+productName: Ashen Veil
+copyright: Ashen Veil
+
+directories:
+  output: dist-exe
+  buildResources: build
+
+files:
+  - index.html
+  - manifest.json
+  - sw.js
+  - package.json
+  - css/**/*
+  - js/**/*
+  - vendor/**/*
+  - icons/**/*
+  - electron/**/*
+
+# Windows desktop build (portable single .exe + NSIS installer)
+win:
+  target:
+    - target: portable
+    - target: nsis
+  icon: icons/icon-512.png
+
+portable:
+  artifactName: AshenVeil-Portable-${version}.exe
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: AshenVeil-Setup-${version}.exe
+  createDesktopShortcut: true
+  createStartMenuShortcut: true

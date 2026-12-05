@@ -209,3 +209,9 @@ __marimo__/
 # Node
 node_modules/
 npm-debug.log*
+
+# Node / Electron / Capacitor build outputs
+www/
+dist-exe/
+android/
+.DS_Store

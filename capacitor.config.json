@@ -1,0 +1,15 @@
+{
+  "appId": "com.ashenveil.game",
+  "appName": "Ashen Veil",
+  "webDir": "www",
+  "backgroundColor": "#0a0a0c",
+  "android": {
+    "backgroundColor": "#0a0a0c",
+    "allowMixedContent": true,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
