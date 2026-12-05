@@ -70,6 +70,9 @@ jobs:
       - name: Add Android platform
         run: npx cap add android || true
 
+      - name: Inject native offline relay (host from the APK itself)
+        run: node scripts/inject-android.mjs
+
       - name: Sync Capacitor
         run: npx cap sync android
 

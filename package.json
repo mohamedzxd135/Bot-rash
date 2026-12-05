@@ -9,7 +9,7 @@
     "start": "node server.js",
     "prepare:www": "node scripts/prepare-www.mjs",
     "build:exe": "electron-builder --config electron-builder.yml",
-    "build:apk": "npm run prepare:www && npx cap sync android && cd android && ./gradlew assembleDebug"
+    "build:apk": "npm run prepare:www && (npx cap add android || true) && node scripts/inject-android.mjs && npx cap sync android && cd android && ./gradlew assembleDebug"
   },
   "dependencies": {
     "puppeteer": "^23.11.1"

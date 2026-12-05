@@ -6,11 +6,16 @@ directories:
   output: dist-exe
   buildResources: build
 
+# asar disabled so the Electron main can dynamically import the ESM relay.js
+# reliably from the packaged app directory.
+asar: false
+
 files:
   - index.html
   - manifest.json
   - sw.js
   - package.json
+  - relay.js
   - css/**/*
   - js/**/*
   - vendor/**/*

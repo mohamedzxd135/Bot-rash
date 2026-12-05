@@ -12,6 +12,7 @@ import { UI } from "./ui.js";
 import { Story } from "./story.js";
 import { NetClient } from "./net.js";
 import { buildFirstPersonArms } from "./rig.js";
+import { isCapacitor, nativeStartHost, nativeIPs } from "./platform.js";
 
 const IS_TOUCH = ("ontouchstart" in window) || navigator.maxTouchPoints > 0 ||
   (window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
@@ -123,7 +124,7 @@ class Game {
       room: (document.getElementById("net-room").value || "").trim().slice(0, 24),
       host: (document.getElementById("net-host").value || "").trim(),
     });
-    const doConnect = (asHost) => {
+    const doConnect = async (asHost) => {
       const { name, room, host } = readNet();
       let code = room;
       if (asHost && !code) {
@@ -131,8 +132,15 @@ class Game {
         const el = document.getElementById("net-room"); if (el) el.value = code;
       }
       if (asHost || !this.net.connected) {
-        this.net.connect({ name, room: code || "main", host });
-        if (asHost) { this._fetchInfo(); this._showShare(code || "main"); }
+        let connectHost = host;
+        // On Android (APK) there is no Node relay — start the native one and
+        // connect the WebView to it over localhost.
+        if (asHost && isCapacitor()) {
+          const r = await nativeStartHost(5173);
+          if (r && r.port) { connectHost = `127.0.0.1:${r.port}`; this._hostIPs = r.ips || []; }
+        }
+        this.net.connect({ name, room: code || "main", host: connectHost });
+        if (asHost) { await this._fetchInfo(); this._showShare(code || "main"); }
       }
     };
     document.getElementById("btn-start").addEventListener("click", () => {
@@ -189,6 +197,11 @@ class Game {
   }
 
   async _fetchInfo() {
+    if (isCapacitor()) {
+      this._hostIPs = await nativeIPs();
+      if (this._pendingShare) this._showShare(this._pendingShare);
+      return { ips: this._hostIPs };
+    }
     try {
       const r = await fetch("/info");
       const j = await r.json();

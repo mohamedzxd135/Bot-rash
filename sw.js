@@ -26,6 +26,7 @@ const ASSETS = [
   "./js/story.js",
   "./js/input.js",
   "./js/net.js",
+  "./js/platform.js",
   "./js/utils.js",
 ];
 
